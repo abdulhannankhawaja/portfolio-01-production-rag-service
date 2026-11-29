@@ -127,7 +127,7 @@ starting the API; do not edit the generated bundle directly.
 
 ### Prerequisites
 
-- Python 3.11 or newer
+- Python 3.13 (selected by the repository's `.python-version` file)
 - Node.js `20.19+` or `22.12+` and npm (to build the browser frontend)
 - Internet access the first time the local embedding model/tokenizer is
   downloaded
@@ -135,10 +135,11 @@ starting the API; do not edit the generated bundle directly.
 No Gemini, Cohere, Pinecone, or hosted database account is needed for local
 mode.
 
-The current saved test run was performed with **Python 3.14.2**. Python 3.11+
-is the documented target, but this repository does not yet include a CI
-version matrix proving every supported Python release. `requirements.txt` does
-not include `uvloop`; Windows installation is documented but has not been
+The test suite previously passed with **Python 3.14.2**, but ChromaDB 1.5.9
+uses an API deprecated by Python 3.14. The repository pins Python 3.13 to avoid
+that upstream warning. This repository does not yet include a CI version
+matrix proving every supported Python release. `requirements.txt` does not
+include `uvloop`; Windows installation is documented but has not been
 validated on a Windows machine, and native ML/vector dependencies may have
 platform-specific wheel requirements.
 
@@ -229,6 +230,10 @@ want user accounts and indexed documents to survive restarts and deploys.
 2. Connect the GitHub repository and select the branch to deploy.
 3. Choose **Python** as the runtime. Leave **Root Directory** empty so Render
    runs commands from the repository root.
+   The repository pins the runtime to Python 3.13 in `.python-version`. If
+   `PYTHON_VERSION` is set in Render's environment, remove it or set it to a
+   fully qualified Python 3.13 version; that environment variable overrides
+   the repository file.
 4. Use these commands:
 
    **Build Command**
