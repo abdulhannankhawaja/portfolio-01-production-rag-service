@@ -15,6 +15,7 @@ Gemini and Cohere are optional integrations.
 - [Features](#features)
 - [Project structure](#project-structure)
 - [Run locally](#run-locally)
+- [Deploy on Render](#deploy-on-render)
 - [Use the application](#use-the-application)
 - [Configuration](#configuration)
 - [API](#api)
@@ -23,7 +24,8 @@ Gemini and Cohere are optional integrations.
 - [Data and privacy](#data-and-privacy)
 - [Security and limitations](#security-and-limitations)
 - [Evaluation](#evaluation)
-- [Screenshots and documentation](#screenshots-and-documentation)
+- [Documentation](#documentation)
+- [Screenshots](#screenshots)
 
 ## How it works
 
@@ -213,6 +215,114 @@ Visit:
 Stop the server with `Ctrl+C`. The first local embedding operation may take
 longer while the model is downloaded and initialized.
 
+## Deploy on Render
+
+This repository can be deployed as a Render **Web Service**. The build creates
+the React frontend and installs the Python API dependencies. The service uses
+SQLite and Chroma on the local filesystem, so attach a persistent disk if you
+want user accounts and indexed documents to survive restarts and deploys.
+
+### 1. Create the web service
+
+1. Push this repository to GitHub, then open the
+   [Render New Web Service page](https://dashboard.render.com/web/new?onboarding=active).
+2. Connect the GitHub repository and select the branch to deploy.
+3. Choose **Python** as the runtime. Leave **Root Directory** empty so Render
+   runs commands from the repository root.
+4. Use these commands:
+
+   **Build Command**
+   ```bash
+   pip install -r requirements.txt && cd frontend && npm ci && npm run build
+   ```
+
+   **Start Command**
+   ```bash
+   python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+   ```
+
+   The build command installs backend dependencies and builds the browser UI
+   into `app/static/`. Render supplies the `$PORT` value; do not hard-code it.
+
+### 2. Attach persistent storage
+
+Before using the service with accounts or documents, open the service's
+**Disks** settings and add a persistent disk with this mount path:
+
+```text
+/var/data
+```
+
+In the service's **Environment** settings, add:
+
+```text
+DATA_DIR=/var/data
+```
+
+The disk mount path and `DATA_DIR` must match. This gives the app a writable
+location for its SQLite databases and Chroma vector index. If the app is
+configured with `DATA_DIR=/var/data` but no disk is mounted there, startup can
+fail with `PermissionError: [Errno 13] Permission denied: '/var/data'`.
+
+Render persistent disks require a paid service plan, are attached to a single
+service instance, and prevent scaling this local-storage app to multiple
+instances. Without a disk, the app may run using its default `data/` directory,
+but Render's filesystem is ephemeral and accounts/documents can be lost when
+the service restarts or redeploys.
+
+### 3. Configure environment variables
+
+Add these in **Environment → Environment Variables**:
+
+| Key | Value |
+|---|---|
+| `DATA_DIR` | `/var/data` (when using the disk above) |
+| `JWT_SECRET_KEY` | A newly generated private secret (instructions below) |
+
+Generate a secret locally with Python:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Copy the printed value into Render as `JWT_SECRET_KEY`. Do not paste it into
+GitHub, this README, or a public chat. A stable key keeps login tokens valid
+across service restarts. If it is not set, the app creates a temporary key
+when it starts.
+
+No Gemini or Cohere API key is required. With the defaults
+`EMBEDDING_PROVIDER=local` and no `GEMINI_API_KEY`, the app uses local E5
+embeddings and its built-in extractive answerer. The first indexing request
+downloads the embedding model and may take longer. Add `GEMINI_API_KEY` only
+if you want Gemini-generated answers; provider use may incur cost and sends
+question/retrieved passage content to that provider.
+
+Other environment variables are optional; defaults are listed in
+[Configuration](#configuration) and [.env.example](./.env.example). Do not set
+`PORT` yourself because Render provides it.
+
+### 4. Deploy and verify
+
+1. Save the environment variables and disk settings, then create or manually
+   trigger a deploy. If variables or the disk are added after the initial
+   deploy, save the changes and redeploy.
+2. Review the deploy logs. The service should start Uvicorn and bind to the
+   Render-provided port.
+3. Open `https://YOUR-SERVICE.onrender.com/health`. A healthy API returns:
+   ```json
+   {"status":"ok"}
+   ```
+4. Open `https://YOUR-SERVICE.onrender.com/` for the browser app or
+   `https://YOUR-SERVICE.onrender.com/docs` for the interactive API docs.
+5. Create an account, upload a document, and try a question. For the first
+   upload, allow time for the local embedding model to download.
+
+If logs show `PermissionError` for `/var/data`, verify the persistent disk is
+attached to this exact web service, its mount path is `/var/data`, and
+`DATA_DIR` is `/var/data`. A Render message saying **No open ports detected**
+may appear after an app startup crash; first resolve the Python traceback, then
+confirm the start command uses `--host 0.0.0.0 --port $PORT`.
+
 ## Use the application
 
 1. Open the browser app and choose **Create account**. Use a password of at
@@ -398,14 +508,37 @@ not available. Read the limitations and current measurements in
 The repository does not include a user-provided real DOCX evaluation document;
 DOCX and the other non-PDF formats are covered by generated test fixtures.
 
-## Screenshots and documentation
+## Documentation
 
-See the [screenshot gallery](./docs/screenshots/README.md) for the supplied
+The [screenshot gallery](./docs/screenshots/README.md) catalogs the supplied
 login, account creation, workspace, answer, API, and observability captures.
 The images are visual references; confirm a capture matches the current build
 before presenting it as proof of a feature.
-
 Other project notes are indexed in [docs/README.md](./docs/README.md), including
 [design decisions](./docs/DESIGN.md), the detailed
 [AI usage and prompt record](./docs/AI_USAGE.md), and
 [evaluation results](./docs/EVAL.md).
+
+## Screenshots
+
+These are example UI captures from the repository. Some show earlier app
+iterations; use the live service and `/docs` as the source of truth for current
+behavior.
+
+### Sign in and create account
+
+| Sign in | Create account |
+|---|---|
+| <img src="./docs/screenshots/login%20page.png" alt="Sign-in screen" width="420"> | <img src="./docs/screenshots/create%20account.png" alt="Create-account screen" width="420"> |
+
+### Browser workspace and grounded answer
+
+<img src="./docs/screenshots/Updated_Frontend.png" alt="Browser workspace with document list, upload control, and question composer" width="800">
+
+<img src="./docs/screenshots/Detailed%20Response%20with%20retrieved%20passages%20and%20citations.png" alt="Grounded response with citation and retrieved passages" width="800">
+
+### Observability and API docs
+
+<img src="./docs/screenshots/Observability%20Feature.png" alt="Observability dashboard" width="800">
+
+<img src="./docs/screenshots/Swagger%20UI%20All%20requests.jpeg" alt="Interactive Swagger API documentation" width="420">
