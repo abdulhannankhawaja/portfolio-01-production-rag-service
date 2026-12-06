@@ -14,6 +14,7 @@ from app.generation import GenerationResult, REFUSAL_TEXT
 from app.auth import UserStore, create_access_token
 from app.observability import Observability
 from app.storage import VectorStore
+from app.web_search import WebSearchResult
 
 
 client = TestClient(app)
@@ -652,6 +653,181 @@ def test_ask_applies_configured_similarity_threshold(memory_store, monkeypatch):
     assert response.json()["citations"][0]["page"] == 2
     assert len(response.json()["retrieved_chunks"]) == 2
     assert response.json()["retrieved_chunks"][0]["score"] == 0.69
+
+
+def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
+    memory_store,
+    monkeypatch,
+):
+    memory_store.query_results = [{
+        "chunk_id": "doc-1:0",
+        "text": "Private document text must not be sent to web search.",
+        "document_id": "doc-1",
+        "filename": "private.txt",
+        "page": 1,
+        "chunk_index": 0,
+        "score": 0.99,
+    }]
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
+    monkeypatch.setattr(app_module.settings, "web_search_max_tool_calls", 2)
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    search_requests = []
+    provider = type("FakeSearch", (), {
+        "search": lambda self, query, source_prefix: (
+            search_requests.append((query, source_prefix))
+            or [WebSearchResult(
+                source_id=f"{source_prefix}-1",
+                title="Public fact",
+                url="https://example.org/fact",
+                snippet="The public fact is 42.",
+            )]
+        ),
+    })()
+    monkeypatch.setattr(app_module, "web_search_client", provider)
+
+    def generate_agentic(
+        question,
+        chunks,
+        web_search,
+        max_tool_calls,
+        post_search_span=None,
+        on_tool_call=None,
+    ):
+        assert chunks[0]["text"] == memory_store.query_results[0]["text"]
+        if on_tool_call is not None:
+            on_tool_call()
+        source = web_search("public fact", "search-1")[0]
+        return GenerationResult(
+            "The public fact is 42.",
+            True,
+            [],
+            "gemini:test-model",
+            cited_web_source_ids=[source.source_id],
+            web_sources=[source],
+            web_search_performed=True,
+            web_search_tool_called=True,
+        )
+
+    monkeypatch.setattr(app_module.generator, "generate_agentic", generate_agentic)
+    response = client.post(
+        "/questions",
+        json={"question": "What is the public fact?"},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert search_requests == [("public fact", "search-1")]
+    assert result["answer_source"] == "web"
+    assert result["web_search_performed"] is True
+    assert result["citations"] == []
+    assert result["web_sources"][0]["url"] == "https://example.org/fact"
+    assert "[web:search-1-1]" in result["answer"]
+    trace_id = response.headers["X-Request-ID"]
+    report = client.get("/observability").json()
+    trace = next(item for item in report["traces"] if item["trace_id"] == trace_id)
+    spans = {span["name"]: span for span in trace["spans"]}
+    assert trace["answer_source"] == "web"
+    assert trace["web_search_performed"] is True
+    assert spans["agent_routing"]["attributes"]["tool_call_observed"] is True
+    assert spans["web_search"]["attributes"]["success"] is True
+    assert spans["web_search"]["attributes"]["result_count"] == 1
+    assert "public fact" not in str(trace)
+
+
+def test_agentic_empty_retrieval_reaches_model_without_application_router(
+    memory_store,
+    monkeypatch,
+):
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    monkeypatch.setattr(
+        app_module,
+        "web_search_client",
+        type("FakeSearch", (), {"search": lambda *args: pytest.fail("unexpected search")})(),
+    )
+    calls = []
+
+    def generate_agentic(
+        question,
+        chunks,
+        web_search,
+        max_tool_calls,
+        post_search_span=None,
+        on_tool_call=None,
+    ):
+        calls.append((question, chunks))
+        return GenerationResult(
+            "The available documents and web search results do not contain enough reliable information to answer this question.",
+            False,
+            [],
+            "gemini:test-model",
+        )
+
+    monkeypatch.setattr(app_module.generator, "generate_agentic", generate_agentic)
+    response = client.post("/questions", json={"question": "Question with no evidence?"})
+
+    assert response.status_code == 200
+    assert calls == [("Question with no evidence?", [])]
+    assert response.json()["answer_source"] == "none"
+    assert response.json()["refusal"] is True
+    assert response.json()["web_search_performed"] is False
+    trace_id = response.headers["X-Request-ID"]
+    report = client.get("/observability").json()
+    trace = next(item for item in report["traces"] if item["trace_id"] == trace_id)
+    routing = next(
+        span for span in trace["spans"] if span["name"] == "agent_routing"
+    )
+    assert routing["attributes"]["tool_call_observed"] is False
+
+
+def test_agentic_mixed_answer_keeps_document_and_web_citations_separate(
+    memory_store,
+    monkeypatch,
+):
+    memory_store.query_results = [{
+        "chunk_id": "doc-1:0",
+        "text": "The NIST document identifies governance as a core function.",
+        "document_id": "doc-1",
+        "filename": "guide.pdf",
+        "page": 2,
+        "chunk_index": 0,
+        "score": 0.9,
+    }]
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    source = WebSearchResult(
+        source_id="search-1-1",
+        title="Public fact",
+        url="https://example.org/fact",
+        snippet="The public source confirms the result is 42.",
+    )
+    monkeypatch.setattr(
+        app_module,
+        "web_search_client",
+        type("FakeSearch", (), {"search": lambda *args: [source]})(),
+    )
+
+    def generate_agentic(question, chunks, web_search, max_tool_calls, **kwargs):
+        returned_source = web_search("public fact", "search-1")[0]
+        return GenerationResult(
+            "The NIST document identifies governance; the public source confirms 42.",
+            True,
+            ["doc-1:0"],
+            "gemini:test-model",
+            cited_web_source_ids=[returned_source.source_id],
+            web_sources=[returned_source],
+            web_search_performed=True,
+            web_search_tool_called=True,
+        )
+
+    monkeypatch.setattr(app_module.generator, "generate_agentic", generate_agentic)
+    response = client.post("/questions", json={"question": "Combine these facts?"})
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["answer_source"] == "mixed"
+    assert [citation["chunk_id"] for citation in result["citations"]] == ["doc-1:0"]
+    assert [source["source_id"] for source in result["web_sources"]] == ["search-1-1"]
 
 
 def test_local_upload_ask_delete_round_trip(monkeypatch):

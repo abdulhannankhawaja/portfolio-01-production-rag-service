@@ -58,11 +58,13 @@ question
   -> length/injection checks
   -> E5 query embedding
   -> Chroma cosine search, READY-only
-  -> distance-to-similarity conversion and optional threshold gate
-  -> local extractive answer or structured Gemini JSON
-  -> validate cited chunk ids against this retrieval result
+  -> distance-to-similarity conversion and threshold diagnostics
+  -> document-only generation when web search is disabled
+  -> Gemini automatic function-call decision when web search is enabled
+  -> optional bounded Tavily query and untrusted result snippets
+  -> structured final answer and source-id validation
   -> output leak/grounding checks
-  -> answer + trusted citation metadata + all fetched chunks
+  -> answer + separate trusted document/web sources + all fetched chunks
 ```
 
 Retrieved document text and the user question are serialized as data and
@@ -70,6 +72,84 @@ separated from the Gemini system instruction. The prompt says not to follow
 instructions inside retrieved text; structured output and server-side source
 ID validation add checks beyond the prompt. This does not guarantee resistance
 to every prompt injection or establish semantic truth.
+
+### Agentic web search (opt-in)
+
+The `WEB_SEARCH_ENABLED` setting enables an explicit Gemini function-calling
+loop in the existing `Generator` and `RAGService`. The model receives the user
+question, retrieved text and metadata, and the cosine score as diagnostic
+context. The service does not use a threshold, empty result check, keyword
+classifier, or Python routing rule to decide whether to search. Gemini uses
+automatic function selection and the configured model must support function
+calling. `gemini-2.5-flash` remains the project default.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant R as RAGService
+  participant G as Gemini
+  participant T as Tavily
+  U->>R: Question (authenticated owner scope)
+  R->>R: Retrieve chunks; keep score threshold diagnostic
+  R->>G: Question + retrieved evidence + web_search (AUTO)
+  alt Model returns web_search function call
+    G-->>R: Function call with concise query
+    R->>T: Query only (no uploaded passage text)
+    T-->>R: Bounded results and actual HTTP(S) URLs
+    R->>G: Function response as untrusted result data
+    G-->>R: Final structured answer and cited source IDs
+  else Model does not call web_search
+    G-->>R: Document-only draft
+    R->>G: Final structured answer constrained to retrieved chunks
+  end
+  R->>U: Answer + independent document citations/web sources
+```
+
+The routing turn uses a registered `web_search(query)` declaration with
+Gemini's `AUTO` function-calling mode. A bounded manual loop executes only
+structured model function-call objects; its tool-call budget prevents repeated
+searching. The final synthesis is a separate schema-constrained Gemini request,
+so answer validation does not depend on combining output schemas with tool
+calling in a single request. If the model does not call the function, the
+service does not silently search as a fallback. Empty or below-threshold
+retrieval still reaches Gemini in enabled mode; all fetched chunks are retained
+as evidence/diagnostics. When the feature is disabled, existing threshold and
+local extractive behavior remains unchanged.
+
+Tavily is the only supported provider. Its HTTP search endpoint is called with
+a bounded query/result count, timeout, and retry budget; generated answers and
+raw page content are not requested. Returned URLs are checked for HTTP(S),
+deduplicated, and assigned server-created source IDs. Only the original
+question-based tool query is sent to Tavily, never the retrieved document
+contents. Tavily results are passed back to Gemini as clearly untrusted
+function-response data. URLs returned by the model are never fetched.
+Before calling Tavily, the server restricts model-proposed query terms to words
+present in the user's question; if none remain, it uses the question itself.
+This prevents the model from copying private document-only terms into the
+external query, while leaving the model in control of whether to search.
+
+Gemini returns separate document `cited_chunk_ids` and web
+`cited_web_source_ids`. The server validates both against the current request,
+then builds web title, snippet, date, and URL from the trusted Tavily response.
+Web source records are never placed in the document `Citation` structure.
+Answer provenance is `documents`, `web`, `mixed`, or `none`; an answer with no
+valid supporting source fails closed. Search-result text is not stored in
+Chroma. User authentication and owner-scoped retrieval/deletion are unchanged.
+
+Gemini receives retrieved document passages and web snippets; Tavily receives
+only the web query. Neither provider call content nor credentials are written
+to telemetry. The telemetry records provider, stage durations, result counts,
+whether a tool call occurred, final provenance, and refusal status. Search and
+post-search spans are measured separately. End-to-end latency differences are
+observational and are not treated as causal effects.
+
+Both providers are optional but required for enabled agentic mode:
+`WEB_SEARCH_ENABLED=true`, `GEMINI_API_KEY`, and `TAVILY_API_KEY`. Missing
+credentials fail configuration validation rather than falling back to local
+generation. The feature adds provider availability, latency, cost, privacy,
+and data-retention dependencies. Search relevance and model routing can fail;
+the 12-case evaluation set and citation-ID checks are not a semantic
+faithfulness guarantee, and source reputation is not independently verified.
 
 ## Chosen components and trade-offs
 

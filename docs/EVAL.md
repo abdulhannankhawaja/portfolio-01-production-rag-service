@@ -1,13 +1,13 @@
 # Evaluation
 
-Run date: 2026-11-25
+Run date: 2026-12-06
 
 Generated with the local E5 embedding model and deterministic extractive generator. It makes no remote API calls.
 
 - **Corpus:** NIST_AI_RMF_1.0.pdf, NIST_Generative_AI_Profile.pdf.
 - **Gold set:** 25 cases (20 answerable, 5 unanswerable); answerable evidence quotes are checked against their declared PDF pages by the runner.
 - **Embedding:** intfloat/e5-small-v2 (384 dimensions), E5 query/passage prefixes, normalized vectors, cosine similarity.
-- **Versions:** sentence-transformers 5.7.0, transformers 5.24.0, torch 2.15.0.
+- **Versions:** sentence-transformers 5.7.0, transformers 5.24.1, torch 2.15.0.
 - **Retrieval:** top 5; Hit@5 and MRR use answerable questions; Page Recall@5 uses the number of labeled source pages as its denominator.
 - **Reproduction:** `python eval/run_evaluation.py`; writes this report, `eval/results/latest.json`, and `eval/results/latest.csv`.
 
@@ -33,23 +33,23 @@ Answer key-term coverage is a deterministic overlap proxy against case-specific 
 
 | Minimum score | Answerable response | Key-term coverage | Out-of-corpus refusal | Balanced abstention | Valid citation refs | Relevant-page citations |
 |---:|---:|---:|---:|---:|---:|---:|
-| off | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.30 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.35 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.40 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.45 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.50 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.55 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.60 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.65 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.70 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.75 | 1.000 | 0.458 | 0.200 | 0.600 | 1.000 | 0.450 |
-| 0.80 | 1.000 | 0.458 | 0.600 | 0.800 | 1.000 | 0.450 |
-| 0.82 | 1.000 | 0.458 | 0.600 | 0.800 | 1.000 | 0.450 |
-| 0.84 | 1.000 | 0.420 | 1.000 | 1.000 | 1.000 | 0.400 |
-| 0.86 | 0.750 | 0.307 | 1.000 | 0.875 | 0.750 | 0.250 |
-| 0.88 | 0.550 | 0.228 | 1.000 | 0.775 | 0.550 | 0.200 |
-| 0.90 | 0.150 | 0.010 | 1.000 | 0.575 | 0.150 | 0.000 |
+| off | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.30 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.35 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.40 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.45 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.50 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.55 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.60 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.65 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.70 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.75 | 1.000 | 0.535 | 0.200 | 0.600 | 1.000 | 0.550 |
+| 0.80 | 1.000 | 0.535 | 0.600 | 0.800 | 1.000 | 0.550 |
+| 0.82 | 1.000 | 0.535 | 0.600 | 0.800 | 1.000 | 0.550 |
+| 0.84 | 1.000 | 0.497 | 1.000 | 1.000 | 1.000 | 0.500 |
+| 0.86 | 0.750 | 0.385 | 1.000 | 0.875 | 0.750 | 0.350 |
+| 0.88 | 0.550 | 0.308 | 1.000 | 0.775 | 0.550 | 0.250 |
+| 0.90 | 0.150 | 0.060 | 1.000 | 0.575 | 0.150 | 0.000 |
 | 0.92 | 0.050 | 0.010 | 1.000 | 0.525 | 0.050 | 0.000 |
 | 0.94 | 0.000 | 0.000 | 1.000 | 0.500 | 0.000 | 0.000 |
 | 0.96 | 0.000 | 0.000 | 1.000 | 0.500 | 0.000 | 0.000 |
@@ -58,23 +58,23 @@ Answer key-term coverage is a deterministic overlap proxy against case-specific 
 
 | Minimum score | Answerable response | Key-term coverage | Out-of-corpus refusal | Balanced abstention | Valid citation refs | Relevant-page citations |
 |---:|---:|---:|---:|---:|---:|---:|
-| off | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.30 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.35 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.40 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.45 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.50 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.55 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.60 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.65 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.70 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.75 | 1.000 | 0.485 | 0.400 | 0.700 | 1.000 | 0.500 |
-| 0.80 | 1.000 | 0.485 | 0.600 | 0.800 | 1.000 | 0.500 |
-| 0.82 | 1.000 | 0.485 | 0.600 | 0.800 | 1.000 | 0.500 |
-| 0.84 | 0.900 | 0.385 | 0.800 | 0.850 | 0.900 | 0.400 |
-| 0.86 | 0.700 | 0.295 | 1.000 | 0.850 | 0.700 | 0.250 |
-| 0.88 | 0.450 | 0.195 | 1.000 | 0.725 | 0.450 | 0.150 |
-| 0.90 | 0.100 | 0.010 | 1.000 | 0.550 | 0.100 | 0.000 |
+| off | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.30 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.35 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.40 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.45 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.50 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.55 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.60 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.65 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.70 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.75 | 1.000 | 0.588 | 0.400 | 0.700 | 1.000 | 0.650 |
+| 0.80 | 1.000 | 0.588 | 0.600 | 0.800 | 1.000 | 0.650 |
+| 0.82 | 1.000 | 0.588 | 0.600 | 0.800 | 1.000 | 0.650 |
+| 0.84 | 0.900 | 0.487 | 0.800 | 0.850 | 0.900 | 0.550 |
+| 0.86 | 0.700 | 0.398 | 1.000 | 0.850 | 0.700 | 0.350 |
+| 0.88 | 0.450 | 0.283 | 1.000 | 0.725 | 0.450 | 0.200 |
+| 0.90 | 0.100 | 0.060 | 1.000 | 0.550 | 0.100 | 0.000 |
 | 0.92 | 0.050 | 0.010 | 1.000 | 0.525 | 0.050 | 0.000 |
 | 0.94 | 0.000 | 0.000 | 1.000 | 0.500 | 0.000 | 0.000 |
 | 0.96 | 0.000 | 0.000 | 1.000 | 0.500 | 0.000 | 0.000 |
@@ -113,3 +113,29 @@ Results are also saved as `eval/results/latest.json` and `eval/results/latest.cs
 - No human answer grades, judge agreement, faithfulness metric, or Gemini answer-quality result is available.
 - DOCX ingestion is tested by generated test fixtures, not a user-provided real DOCX corpus.
 - Do not treat key-term coverage or embedding similarity as confidence.
+
+## Agentic Web Search Evaluation
+
+This section reports the **12-case extension** in `eval/agentic_golden.json` separately from the original 25-question retrieval benchmark. Mocked unit tests exercise tool handling but are never counted as live routing metrics.
+
+### Dataset composition
+
+| Category | Cases | Expected web search |
+|---|---:|---|
+| Documents contain evidence | 5 | No |
+| Web evidence required | 5 | Yes |
+| Neither source is sufficient | 2 | Yes, then refuse |
+
+### Live agentic run
+
+**Status: not run.** No live routing or latency metrics are claimed.
+
+Reason: Live agentic evaluation requires the configured providers.
+
+Set `WEB_SEARCH_ENABLED=true`, `GEMINI_API_KEY`, and `TAVILY_API_KEY`, then run `.venv/bin/python eval/run_agentic_evaluation.py`. The structured not-run record is saved to `eval/results/agentic_latest.json`.
+
+### Reproduction and limitations
+
+Validate the case schema without making provider calls with `.venv/bin/python eval/run_agentic_evaluation.py --validate-only`. Run the existing local retrieval benchmark with `.venv/bin/python eval/run_evaluation.py`. Run the live agentic suite with `.venv/bin/python eval/run_agentic_evaluation.py` after configuring the environment variables above. Search queries are sent to Tavily; returned search snippets and the NIST corpus context are sent to Gemini for synthesis. This 12-case set is small, and phrase-coverage/citation checks do not prove semantic correctness or faithfulness.
+
+The evaluation artifacts are generated from live case responses and traces; mocked test decisions are excluded from the reported metrics.

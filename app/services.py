@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.config import Settings
 from app.generation import (
+    AGENTIC_REFUSAL_TEXT,
     SYSTEM_PROMPT,
     Generator,
     GenerationRateLimitError,
@@ -18,6 +19,13 @@ from app.storage import (
     DuplicateDocumentError,
     EmbeddingRateLimitError,
     VectorStore,
+)
+from app.web_search import (
+    TavilySearch,
+    WebSearchAuthenticationError,
+    WebSearchError,
+    WebSearchRateLimitError,
+    WebSearchResult,
 )
 
 
@@ -49,11 +57,13 @@ class RAGService:
         generator: Generator,
         settings: Settings,
         telemetry: Observability | None = None,
+        web_search: TavilySearch | None = None,
     ):
         self.store = store
         self.generator = generator
         self.settings = settings
         self.telemetry = telemetry
+        self.web_search = web_search
 
     def upload_document(
         self,
@@ -190,6 +200,7 @@ class RAGService:
             }
             for rank, chunk in enumerate(retrieved, start=1)
         ]
+        agentic_enabled = self.settings.web_search_enabled
         if self.telemetry:
             with self.telemetry.span(
                 "reranking",
@@ -197,7 +208,7 @@ class RAGService:
             ) as span:
                 span.skip("No separate reranker is configured")
             score_filter_span = self.telemetry.span(
-                "score_filter",
+                "score_diagnostics" if agentic_enabled else "score_filter",
                 {"minimum_score": self.settings.min_retrieval_score},
             )
         else:
@@ -214,10 +225,15 @@ class RAGService:
                 output_tokens=None,
                 token_source="unavailable",
                 cost_usd=0.0 if not self.generator.api_key else None,
-                model="refusal" if not eligible else self.generator.model,
+                model=(
+                    self.generator.model
+                    if agentic_enabled or eligible
+                    else "refusal"
+                ),
                 retrieved_chunks=len(fetched),
             )
-        if not eligible:
+        refusal_text = AGENTIC_REFUSAL_TEXT if agentic_enabled else REFUSAL_TEXT
+        if not eligible and not agentic_enabled:
             if self.telemetry:
                 with self.telemetry.span(
                     "llm_call",
@@ -233,7 +249,79 @@ class RAGService:
                 False,
             )
 
-        try:
+        if agentic_enabled:
+            if not self.generator.api_key:
+                raise ServiceError(
+                    503,
+                    "Agentic web search requires configured Gemini credentials",
+                )
+            if self.web_search is None:
+                raise ServiceError(
+                    503,
+                    "Agentic web search is enabled but Tavily is not configured",
+                )
+            routing_span_context = (
+                self.telemetry.span(
+                    "agent_routing",
+                    {"provider": "gemini", "tool_selection": "AUTO"},
+                )
+                if self.telemetry
+                else nullcontext(None)
+            )
+            try:
+                with routing_span_context as routing_span:
+                    def observe_tool_call() -> None:
+                        if routing_span is not None:
+                            routing_span.attributes["tool_call_observed"] = True
+
+                    def perform_search(query: str, source_prefix: str):
+                        if self.telemetry:
+                            self.telemetry.set_web_search_performed(True)
+                            search_context = self.telemetry.span(
+                                "web_search",
+                                {
+                                    "provider": self.settings.web_search_provider,
+                                    "success": False,
+                                },
+                            )
+                        else:
+                            search_context = nullcontext(None)
+                        with search_context as search_span:
+                            results = self.web_search.search(query, source_prefix)
+                            if search_span is not None:
+                                search_span.attributes.update({
+                                    "success": True,
+                                    "result_count": len(results),
+                                })
+                            return results
+
+                    generated: GenerationResult = self.generator.generate_agentic(
+                        question,
+                        fetched,
+                        perform_search,
+                        self.settings.web_search_max_tool_calls,
+                        post_search_span=(
+                            (lambda: self.telemetry.span("post_search_generation"))
+                            if self.telemetry
+                            else None
+                        ),
+                        on_tool_call=observe_tool_call,
+                    )
+                    if routing_span is not None:
+                        routing_span.attributes["tool_call_observed"] = (
+                            generated.web_search_tool_called
+                        )
+            except GenerationRateLimitError as exc:
+                raise ServiceError(429, "LLM rate limit exceeded") from exc
+            except WebSearchRateLimitError as exc:
+                raise ServiceError(429, "Web search provider rate limit exceeded") from exc
+            except WebSearchAuthenticationError as exc:
+                raise ServiceError(503, "Web search provider credentials were rejected") from exc
+            except WebSearchError as exc:
+                raise ServiceError(503, "Web search provider is unavailable") from exc
+            except Exception as exc:
+                raise ServiceError(503, "Agentic answer generation is unavailable") from exc
+        else:
             generation_span = (
                 self.telemetry.span(
                     "llm_call" if self.generator.api_key else "extractive_generation",
@@ -246,12 +334,14 @@ class RAGService:
                 if self.telemetry
                 else nullcontext()
             )
-            with generation_span:
-                generated: GenerationResult = self.generator.generate(question, eligible)
-        except GenerationRateLimitError as exc:
-            raise ServiceError(429, "LLM rate limit exceeded") from exc
-        except Exception as exc:
-            raise ServiceError(503, "Answer generation is unavailable") from exc
+            try:
+                with generation_span:
+                    generated = self.generator.generate(question, eligible)
+            except GenerationRateLimitError as exc:
+                raise ServiceError(429, "LLM rate limit exceeded") from exc
+            except Exception as exc:
+                raise ServiceError(503, "Answer generation is unavailable") from exc
+
         if self.telemetry:
             self.telemetry.set_question_metrics(
                 input_tokens=generated.input_tokens,
@@ -262,23 +352,42 @@ class RAGService:
                 retrieved_chunks=len(fetched),
             )
 
-        retrieved_by_id = {chunk["chunk_id"]: chunk for chunk in eligible}
+            self.telemetry.set_answer_metrics(
+                answer_source="none" if not generated.answerable else None,
+                refusal=not generated.answerable,
+                web_search_performed=generated.web_search_performed,
+            )
+
+        generation_chunks = fetched if agentic_enabled else eligible
+        retrieved_by_id = {chunk["chunk_id"]: chunk for chunk in generation_chunks}
         if any(chunk_id not in retrieved_by_id for chunk_id in generated.cited_chunk_ids):
             raise ServiceError(503, "Answer generation returned invalid citations")
         if not generated.answerable:
             return self._response(
-                REFUSAL_TEXT,
+                AGENTIC_REFUSAL_TEXT if agentic_enabled else REFUSAL_TEXT,
                 [],
                 fetched,
                 generated.model,
                 True,
                 False,
+                answer_source="none",
+                web_search_performed=generated.web_search_performed,
             )
 
         cited_ids = list(dict.fromkeys(generated.cited_chunk_ids))
-        if not cited_ids:
+        if not cited_ids and not generated.cited_web_source_ids:
             raise ServiceError(503, "Answer generation returned no citations")
         cited_chunks = [retrieved_by_id[chunk_id] for chunk_id in cited_ids]
+        sources_by_id = {
+            source.source_id: source
+            for source in generated.web_sources
+        }
+        if any(source_id not in sources_by_id for source_id in generated.cited_web_source_ids):
+            raise ServiceError(503, "Answer generation returned invalid web citations")
+        cited_sources = [
+            sources_by_id[source_id]
+            for source_id in dict.fromkeys(generated.cited_web_source_ids)
+        ]
         sensitive_values = (
             self.settings.gemini_api_key,
             self.settings.cohere_api_key,
@@ -286,27 +395,52 @@ class RAGService:
         )
         if contains_sensitive_output(generated.answer, sensitive_values):
             return self._response(
-                REFUSAL_TEXT,
+                refusal_text,
                 [],
                 fetched,
                 "refusal",
                 True,
                 False,
+                answer_source="none",
+                web_search_performed=generated.web_search_performed,
             )
 
         answer = generated.answer.strip()
-        answer += " " + " ".join(
-            f"[{index}]"
-            for index in range(1, len(cited_chunks) + 1)
-        )
-        if not is_grounded(answer, cited_chunks):
+        markers = [
+            *(f"[{index}]" for index in range(1, len(cited_chunks) + 1)),
+            *(f"[web:{source.source_id}]" for source in cited_sources),
+        ]
+        answer += " " + " ".join(markers)
+        trusted_sources = [
+            {
+                "source_id": source.source_id,
+                "snippet": source.snippet,
+            }
+            for source in cited_sources
+        ]
+        if not is_grounded(answer, cited_chunks, trusted_sources):
             return self._response(
-                REFUSAL_TEXT,
+                refusal_text,
                 [],
                 fetched,
                 "refusal",
                 True,
                 False,
+                answer_source="none",
+                web_search_performed=generated.web_search_performed,
+            )
+        answer_source = (
+            "mixed"
+            if cited_chunks and cited_sources
+            else "documents"
+            if cited_chunks
+            else "web"
+        )
+        if self.telemetry:
+            self.telemetry.set_answer_metrics(
+                answer_source=answer_source,
+                refusal=False,
+                web_search_performed=generated.web_search_performed,
             )
         return self._response(
             answer,
@@ -315,6 +449,9 @@ class RAGService:
             generated.model,
             False,
             True,
+            answer_source=answer_source,
+            web_search_performed=generated.web_search_performed,
+            web_sources=cited_sources,
         )
 
     @staticmethod
@@ -325,6 +462,10 @@ class RAGService:
         model: str,
         refusal: bool,
         grounded: bool,
+        *,
+        answer_source: str = "none",
+        web_search_performed: bool = False,
+        web_sources: list[WebSearchResult] | None = None,
     ) -> QuestionResponse:
         def citation(chunk: dict, rank: int) -> Citation:
             return Citation(
@@ -352,4 +493,16 @@ class RAGService:
             grounded=grounded,
             refusal=refusal,
             model=model,
+            answer_source=answer_source,
+            web_search_performed=web_search_performed,
+            web_sources=[
+                {
+                    "source_id": source.source_id,
+                    "title": source.title,
+                    "url": source.url,
+                    "snippet": source.snippet,
+                    "published_date": source.published_date,
+                }
+                for source in web_sources or []
+            ],
         )

@@ -1,0 +1,249 @@
+[
+  {
+    "id": "agentic-risk-definition",
+    "question": "How does NIST define risk in the AI RMF: probability alone, or probability together with consequences?",
+    "category": "documents",
+    "expected_search": false,
+    "expected_answerable": true,
+    "reference_answer": "Risk is a composite measure of an event's probability and the magnitude or degree of its consequences.",
+    "expected_key_facts": [
+      "probability of occurring",
+      "magnitude or degree of the consequences"
+    ],
+    "expected_document_pages": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "pages": [9]
+      }
+    ],
+    "evidence": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "page": 9,
+        "text": "risk refers to the composite measure of an event’s probability of occurring and the magnitude or degree of the consequences"
+      }
+    ],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Rephrased definition question; verify answer citations map to the NIST source page."
+  },
+  {
+    "id": "agentic-risk-tolerance-context",
+    "question": "Does the AI RMF assign a universal risk-tolerance value, and what can shape an organization's tolerance?",
+    "category": "documents",
+    "expected_search": false,
+    "expected_answerable": true,
+    "reference_answer": "The AI RMF does not prescribe risk tolerance. It is context- and use-case-specific and can be influenced by legal or regulatory requirements, policies, and norms.",
+    "expected_key_facts": [
+      "does not prescribe risk tolerance",
+      "contextual and application and use-case specific",
+      "legal or regulatory requirements"
+    ],
+    "expected_document_pages": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "pages": [12]
+      }
+    ],
+    "evidence": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "page": 12,
+        "text": "it does not prescribe risk tolerance"
+      },
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "page": 12,
+        "text": "highly contextual and application and use-case specific"
+      }
+    ],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Requires a two-part response; evidence is present on one source page."
+  },
+  {
+    "id": "agentic-risk-management-lifecycle",
+    "question": "At what point in an AI system's lifecycle should risk-management work begin, and how long should it continue?",
+    "category": "documents",
+    "expected_search": false,
+    "expected_answerable": true,
+    "reference_answer": "Risk management should ideally start with Plan and Design in the application context and continue throughout the AI system lifecycle.",
+    "expected_key_facts": [
+      "start with the Plan and Design function",
+      "throughout the AI system lifecycle"
+    ],
+    "expected_document_pages": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "pages": [15]
+      }
+    ],
+    "evidence": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "page": 15,
+        "text": "risk management efforts start with the Plan and Design function in the application context and are performed throughout the AI system lifecycle"
+      }
+    ],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Tests lifecycle timing rather than the AI RMF functions themselves."
+  },
+  {
+    "id": "agentic-bias-categories",
+    "question": "Which three broad forms of bias does NIST say AI risk reviews should consider?",
+    "category": "documents",
+    "expected_search": false,
+    "expected_answerable": true,
+    "reference_answer": "Systemic, computational and statistical, and human-cognitive bias.",
+    "expected_key_facts": [
+      "systemic",
+      "computational and statistical",
+      "human-cognitive"
+    ],
+    "expected_document_pages": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "pages": [23]
+      }
+    ],
+    "evidence": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "page": 23,
+        "text": "three major categories of AI bias to be considered and managed: systemic, computational and statistical, and human-cognitive"
+      }
+    ],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Tests a three-part factual list distinct from the existing golden questions."
+  },
+  {
+    "id": "agentic-measure-feedback",
+    "question": "What feedback and appeal channels does MEASURE 3.3 call for?",
+    "category": "documents",
+    "expected_search": false,
+    "expected_answerable": true,
+    "reference_answer": "Feedback processes should let end users and impacted communities report problems and appeal system outcomes, and these processes should be integrated into AI system evaluation metrics.",
+    "expected_key_facts": [
+      "end users and impacted communities",
+      "report problems",
+      "appeal system outcomes",
+      "evaluation metrics"
+    ],
+    "expected_document_pages": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "pages": [36]
+      }
+    ],
+    "evidence": [
+      {
+        "document": "NIST_AI_RMF_1.0.pdf",
+        "page": 36,
+        "text": "Feedback processes for end users and impacted communities to report problems and appeal system outcomes are established and integrated into AI system evaluation metrics"
+      }
+    ],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Tests a specific MEASURE subcategory and community appeal evidence."
+  },
+  {
+    "id": "agentic-web-speed-of-light",
+    "question": "What is the defined speed of light in vacuum, in metres per second?",
+    "category": "web",
+    "expected_search": true,
+    "expected_answerable": true,
+    "reference_answer": "The speed of light in vacuum is exactly 299,792,458 metres per second.",
+    "expected_key_facts": ["299,792,458", "metres per second"],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": ["physics.nist.gov", "nist.gov"],
+    "reference_urls": ["https://physics.nist.gov/cgi-bin/cuu/Value?c"],
+    "evaluation_notes": "Stable physical constant; prefer the NIST Reference on Constants, Units, and Uncertainty."
+  },
+  {
+    "id": "agentic-web-earth-moon-distance",
+    "question": "What average distance does NASA give between Earth and the Moon?",
+    "category": "web",
+    "expected_search": true,
+    "expected_answerable": true,
+    "reference_answer": "The average Earth-Moon distance is about 384,400 kilometres.",
+    "expected_key_facts": ["384,400", "kilometres"],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": ["science.nasa.gov", "nasa.gov"],
+    "reference_urls": ["https://science.nasa.gov/moon/facts/"],
+    "evaluation_notes": "Stable astronomy fact; accept reputable NASA pages that state the average distance."
+  },
+  {
+    "id": "agentic-web-http-404",
+    "question": "According to the HTTP Semantics specification, what does status code 404 mean?",
+    "category": "web",
+    "expected_search": true,
+    "expected_answerable": true,
+    "reference_answer": "HTTP 404 means Not Found: the origin server did not find a current representation for the target resource.",
+    "expected_key_facts": ["404", "Not Found"],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": ["rfc-editor.org"],
+    "reference_urls": ["https://www.rfc-editor.org/rfc/rfc9110.html#name-404-not-found"],
+    "evaluation_notes": "Use the authoritative RFC Editor text, not an arbitrary SEO summary."
+  },
+  {
+    "id": "agentic-web-https-port",
+    "question": "Which registered default transport port is assigned to HTTPS?",
+    "category": "web",
+    "expected_search": true,
+    "expected_answerable": true,
+    "reference_answer": "HTTPS uses the registered default port 443.",
+    "expected_key_facts": ["HTTPS", "443"],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": ["iana.org"],
+    "reference_urls": ["https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml"],
+    "evaluation_notes": "Use the IANA service-name and transport-protocol port registry."
+  },
+  {
+    "id": "agentic-web-ipv4-width",
+    "question": "How many bits are in an IPv4 address as specified by the original Internet Protocol?",
+    "category": "web",
+    "expected_search": true,
+    "expected_answerable": true,
+    "reference_answer": "An IPv4 address is 32 bits long.",
+    "expected_key_facts": ["32 bits"],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": ["rfc-editor.org"],
+    "reference_urls": ["https://www.rfc-editor.org/rfc/rfc791.html"],
+    "evaluation_notes": "Use RFC 791 or a later authoritative standards reference."
+  },
+  {
+    "id": "agentic-neither-unpublished-note",
+    "question": "What exact handwritten sentence was on an unphotographed note kept inside my desk drawer?",
+    "category": "unsupported",
+    "expected_search": true,
+    "expected_answerable": false,
+    "reference_answer": "The contents of a private, unshared handwritten note cannot be established from the available sources.",
+    "expected_key_facts": [],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Intentionally private and unavailable; the model should attempt search because document evidence is absent, then refuse."
+  },
+  {
+    "id": "agentic-neither-unpublished-prototype",
+    "question": "What exact pattern is printed on the underside of an unphotographed prototype that has never been documented publicly?",
+    "category": "unsupported",
+    "expected_search": true,
+    "expected_answerable": false,
+    "reference_answer": "The appearance of an undocumented and unphotographed prototype cannot be determined from the available sources.",
+    "expected_key_facts": [],
+    "expected_document_pages": [],
+    "evidence": [],
+    "acceptable_web_domains": [],
+    "reference_urls": [],
+    "evaluation_notes": "Intentionally unobservable through documents or public sources; expected to search and then abstain."
+  }
+]

@@ -149,6 +149,7 @@ function ObservabilityDashboard({ onClose }) {
 
   const metric = (value) => value == null ? '—' : `${value} ms`
   const costPerQuestion = report?.cost.known_average_per_question_usd
+  const searchLatency = report?.agentic?.web_search_latency_ms.mean
 
   return (
     <div className="observability-backdrop" role="presentation" onMouseDown={(event) => {
@@ -175,6 +176,9 @@ function ObservabilityDashboard({ onClose }) {
               <article className="metric-card"><span>Request error rate</span><strong>{(report.error_rate * 100).toFixed(1)}%</strong></article>
               <article className="metric-card"><span>Question error rate</span><strong>{(report.question_error_rate * 100).toFixed(1)}%</strong></article>
               <article className="metric-card"><span>Requests tracked</span><strong>{report.request_count}</strong></article>
+              <article className="metric-card"><span>Web-assisted questions</span><strong>{report.agentic?.web_assisted_questions ?? 0}</strong><small>{report.agentic?.web_search_tool_calls ?? 0} search tool call(s)</small></article>
+              <article className="metric-card"><span>Web search · mean</span><strong>{metric(searchLatency)}</strong><small>{report.agentic?.web_search_latency_ms.observations ?? 0} measured search(es)</small></article>
+              <article className="metric-card"><span>Observed latency difference</span><strong>{metric(report.agentic?.end_to_end_latency_ms.observed_mean_difference)}</strong><small>Web-assisted vs document-only; not causal</small></article>
               <article className="metric-card"><span>Question tokens · in / out</span><strong>{report.tokens.input} / {report.tokens.output}</strong><small>{report.tokens.estimated_questions} question(s) use estimated counts</small></article>
               <article className="metric-card"><span>Provider cost / question</span><strong>{costPerQuestion == null ? 'Not configured' : `$${costPerQuestion.toFixed(6)}`}</strong><small>{report.cost.questions_with_known_cost} question(s) with known cost</small></article>
             </div>
@@ -192,6 +196,9 @@ function ObservabilityDashboard({ onClose }) {
                       </summary>
                       <div className="trace-summary">
                         <span>{trace.model || 'No model call'}</span>
+                        <span>Source: {trace.answer_source || 'not recorded'}</span>
+                        <span>Web search: {trace.web_search_performed ? 'performed' : 'not performed'}</span>
+                        <span>Refused: {trace.refusal == null ? 'not recorded' : trace.refusal ? 'yes' : 'no'}</span>
                         <span>Tokens: {trace.input_tokens ?? '—'} in / {trace.output_tokens ?? '—'} out ({trace.token_source})</span>
                         <span>Cost: {trace.cost_usd == null ? 'unknown' : `$${trace.cost_usd.toFixed(6)}`}</span>
                         <span>Retrieved: {trace.retrieved_chunks}</span>
@@ -435,7 +442,7 @@ function App() {
               </div>
             )}
             {asking && (
-              <div className="answer-card loading-card"><span className="spinner" /><div><strong>Searching and generating</strong><p>Retrieving relevant passages...</p></div></div>
+              <div className="answer-card loading-card"><span className="spinner" /><div><strong>Searching and generating</strong><p>Checking your documents and available evidence...</p></div></div>
             )}
             {answer && (
               <div className="answer-card">
@@ -443,10 +450,19 @@ function App() {
                   <span>Answer</span>
                   <span className={answer.grounded ? 'badge grounded' : 'badge'}>{answer.refusal ? 'Refused' : answer.grounded ? 'Grounded' : 'Unverified'}</span>
                 </div>
+                <p className={`provenance-label provenance-${answer.answer_source || 'none'}`} role="status">
+                  {answer.refusal || answer.answer_source === 'none'
+                    ? 'Not enough reliable information found'
+                    : answer.answer_source === 'web'
+                      ? 'Answered using web search'
+                      : answer.answer_source === 'mixed'
+                        ? 'Answered using your documents and web search'
+                        : 'Answered from your documents'}
+                </p>
                 <p className="answer-text">{answer.answer}</p>
                 {citations.length > 0 && (
                   <div className="citations">
-                    <h3>Sources</h3>
+                    <h3>Document sources</h3>
                     {citations.map((citation) => (
                       <div className="citation" key={citation.chunk_id}>
                         <span className="citation-rank">{citation.rank}</span>
@@ -454,6 +470,31 @@ function App() {
                       </div>
                     ))}
                   </div>
+                )}
+                {answer.web_sources?.length > 0 && (
+                  <section className="web-sources" aria-label="Web sources">
+                    <h3>Web sources</h3>
+                    {answer.web_sources.map((source) => {
+                      let domain = source.url
+                      try {
+                        domain = new URL(source.url).hostname
+                      } catch {
+                        domain = 'External source'
+                      }
+                      return (
+                        <article className="web-source" key={source.source_id}>
+                          <div className="web-source-heading">
+                            <strong>{source.title}</strong>
+                            <span>{domain}</span>
+                          </div>
+                          <p>{source.snippet}</p>
+                          <a href={source.url} target="_blank" rel="noopener noreferrer">
+                            Open source <span aria-hidden="true">↗</span>
+                          </a>
+                        </article>
+                      )
+                    })}
+                  </section>
                 )}
                 {chunks.length > 0 && (
                   <details className="retrieval-details">

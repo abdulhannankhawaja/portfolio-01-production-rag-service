@@ -1,5 +1,9 @@
 from app.generation import Generator
 from eval.run_evaluation import answer_metrics, load_and_validate_cases, retrieval_metrics
+from eval.run_agentic_evaluation import (
+    _p95,
+    load_and_validate_cases as load_agentic_cases,
+)
 
 
 def test_golden_set_evidence_matches_declared_source_pages():
@@ -7,6 +11,20 @@ def test_golden_set_evidence_matches_declared_source_pages():
 
     assert len(cases) == 25
     assert sum(case["answerable"] for case in cases) == 20
+
+
+def test_agentic_extension_has_valid_evidence_and_expected_routing_counts():
+    cases = load_agentic_cases()
+
+    assert len(cases) == 12
+    assert sum(case["category"] == "documents" and not case["expected_search"] for case in cases) == 5
+    assert sum(case["category"] == "web" and case["expected_search"] for case in cases) == 5
+    assert sum(case["category"] == "unsupported" and case["expected_search"] for case in cases) == 2
+
+
+def test_agentic_p95_is_omitted_until_twenty_observations_exist():
+    assert _p95([1.0] * 19) is None
+    assert _p95([1.0] * 20) == 1.0
 
 
 def test_page_recall_counts_relevant_pages_not_question_hits():

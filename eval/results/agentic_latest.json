@@ -1,0 +1,11 @@
+{
+  "status": "not_run",
+  "reason": "Live agentic evaluation requires the configured providers.",
+  "missing_configuration": [
+    "WEB_SEARCH_ENABLED=true",
+    "GEMINI_API_KEY",
+    "TAVILY_API_KEY"
+  ],
+  "mocked_tests_counted_as_live_metrics": false,
+  "dataset_cases": 12
+}

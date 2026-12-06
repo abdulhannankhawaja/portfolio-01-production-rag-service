@@ -216,6 +216,83 @@ Visit:
 Stop the server with `Ctrl+C`. The first local embedding operation may take
 longer while the model is downloaded and initialized.
 
+## Agentic public web search
+
+Web search is opt-in and disabled by default. When enabled, the existing
+Gemini-backed generator receives the user's question and retrieved document
+passages with `web_search` registered in Gemini's automatic function-calling
+mode. Gemini—not a similarity cutoff, keyword rule, or Python classifier—decides
+whether those passages contain enough evidence. If Gemini calls the function,
+the service searches Tavily, returns bounded search snippets to Gemini as
+untrusted evidence, and asks Gemini for a final structured answer. Local
+extractive generation cannot perform tool calling and is not used as a fallback
+when this feature is enabled.
+
+To enable it, set these values in `.env` or the deployment environment:
+
+```dotenv
+WEB_SEARCH_ENABLED=true
+WEB_SEARCH_PROVIDER=tavily
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-2.5-flash
+TAVILY_API_KEY=...
+WEB_SEARCH_MAX_RESULTS=5
+WEB_SEARCH_TIMEOUT_SECONDS=10
+WEB_SEARCH_MAX_RETRIES=1
+WEB_SEARCH_MAX_TOOL_CALLS=2
+```
+
+The service fails startup configuration validation if web search is enabled
+without both API keys. The provider is currently fixed to Tavily; unsupported
+providers are rejected. Result counts, retries, tool calls, and request timeouts
+are bounded. When disabled, the existing document-only local/Gemini workflow is
+preserved.
+
+Answers are labeled **Answered from your documents**, **Answered using web
+search**, or **Not enough reliable information found**. Document chunk
+citations and web source links remain separate; the server only constructs web
+source metadata from Tavily results and validates model-cited source IDs.
+
+### External data and privacy
+
+When the agent chooses web search, only its concise query (derived from the
+user's question, not uploaded passages) is sent to Tavily. The server restricts
+query terms to terms present in the user's question and falls back to that
+question when the model proposes no safe terms. Tavily's returned
+result snippets and the retrieved document evidence are sent to Gemini for
+synthesis. Review both providers' current privacy terms, retention, quotas,
+pricing, and organizational approval before enabling the feature for sensitive
+work. Search queries, document passages, API keys, and web content are not
+stored in local telemetry. Search results are treated as untrusted data and are
+never added to the user's vector store.
+
+### Test and evaluate
+
+Run mocked tests without provider credentials:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
+```
+
+Validate the 12-case agentic extension without external requests:
+
+```bash
+python eval/run_agentic_evaluation.py --validate-only
+```
+
+With the required provider configuration present, run the real Gemini routing
+and Tavily evaluation:
+
+```bash
+python eval/run_agentic_evaluation.py
+```
+
+The live run writes `eval/results/agentic_latest.json` and appends its measured
+results (or an explicit not-run status when credentials are missing) to
+`docs/EVAL.md`. Mocked test outcomes are never reported as live routing
+accuracy. The original 25-case offline retrieval evaluation remains available
+with `python eval/run_evaluation.py`.
+
 ## Deploy on Render
 
 This repository can be deployed as a Render **Web Service**. The build creates
