@@ -75,6 +75,10 @@
 .answer-label { display: flex; justify-content: space-between; align-items: center; color: #526176; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; }
 .badge { border-radius: 12px; background: #fff2dd; color: #9a6516; padding: 5px 9px; }
 .badge.grounded { background: #e2f5e9; color: #277849; }
+.provenance-label { margin: 14px 0 0; border-radius: 8px; background: #edf4ff; color: #315d96; padding: 8px 10px; font-size: 12px; font-weight: 700; }
+.provenance-web { background: #f0ebff; color: #65469a; }
+.provenance-mixed { background: #edf4ff; color: #315d96; }
+.provenance-none { background: #fff2dd; color: #9a6516; }
 .answer-text { white-space: pre-wrap; line-height: 1.65; color: #24334a; font-size: 15px; }
 .citations { border-top: 1px solid #edf0f4; padding-top: 14px; }
 .citations h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: #7b8798; }
@@ -83,6 +87,14 @@
 .citation div { display: grid; }
 .citation strong { font-size: 12px; }
 .citation small { color: #8793a3; margin-top: 2px; }
+.web-sources { display: grid; gap: 8px; border-top: 1px solid #edf0f4; margin-top: 16px; padding-top: 14px; }
+.web-sources h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: #7b8798; }
+.web-source { border: 1px solid #e4e0ef; border-radius: 8px; background: #fcfbff; padding: 11px; }
+.web-source-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.web-source-heading strong { color: #293d59; font-size: 12px; }
+.web-source-heading span { flex: 0 0 auto; color: #8793a3; font-size: 10px; }
+.web-source p { margin: 8px 0; color: #526176; font-size: 12px; line-height: 1.5; }
+.web-source a { color: #315d96; font-size: 11px; font-weight: 700; }
 .retrieval-details { margin-top: 16px; border-top: 1px solid #edf0f4; padding-top: 12px; }
 .retrieval-details summary { color: #526176; font-size: 12px; font-weight: 700; cursor: pointer; }
 .chunk-list { display: grid; gap: 8px; margin-top: 10px; }

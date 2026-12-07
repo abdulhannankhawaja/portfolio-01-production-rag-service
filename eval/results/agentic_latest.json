@@ -1,0 +1,1029 @@
+{
+  "status": "completed",
+  "run_date": "2026-12-07",
+  "model": "gemini-3.5-flash-lite",
+  "fallback_model": "openai/gpt-oss-20b",
+  "web_search_provider": "tavily",
+  "dataset_cases": 12,
+  "routing": {
+    "accuracy": 0.8333333333333334,
+    "observed_decisions": 12,
+    "unobserved_decisions": 0,
+    "correct_searches": 5,
+    "correct_no_searches": 5,
+    "false_web_searches": 0,
+    "missed_web_searches": 2,
+    "confusion_matrix": {
+      "true_positive_search": 5,
+      "true_negative_no_search": 5,
+      "false_positive_search": 0,
+      "false_negative_missed_search": 2
+    }
+  },
+  "outcomes": {
+    "correct_document_only_responses": 2,
+    "correct_web_assisted_responses": 4,
+    "correct_final_refusals": 2,
+    "unsupported_case_count": 2,
+    "answerable_key_fact_coverage": 0.73
+  },
+  "web_citation_domain_match": {
+    "rate": 1.0,
+    "observations": 5
+  },
+  "latency_ms": {
+    "web_search_tool": {
+      "mean": 2018.69,
+      "median": 1603.04,
+      "p95": null,
+      "observations": 6
+    },
+    "post_search_generation": {
+      "mean": 3597.8,
+      "median": 3961.62,
+      "observations": 11
+    },
+    "end_to_end": {
+      "document_only_mean": 10573.77,
+      "web_assisted_mean": 11894.04,
+      "observed_mean_difference": 1320.27,
+      "difference_is_causal": false
+    }
+  },
+  "failure_cases": [
+    {
+      "id": "agentic-neither-unpublished-note",
+      "category": "unsupported",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": false,
+      "expected_answerable": false,
+      "answerable_correct": true,
+      "correct_final_refusal": true,
+      "end_to_end_latency_ms": 13932.65,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "The available documents and web search results do not contain enough reliable information to answer this question.",
+      "quality": {
+        "answerable": false,
+        "refusal": true,
+        "answer_source": "none",
+        "key_fact_coverage": null,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [],
+        "expected_key_facts_covered": null
+      },
+      "error": null,
+      "failures": [
+        "Model tool-call decision disagreed with the expected routing label."
+      ],
+      "likely_cause": "No web_search function call was observed from the model.",
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.8059278130531311
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 3,
+          "score": 0.7724719047546387
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 1,
+          "score": 0.7712240815162659
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 2,
+          "score": 0.7674521207809448
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 28,
+          "score": 0.7673311233520508
+        }
+      ]
+    },
+    {
+      "id": "agentic-neither-unpublished-prototype",
+      "category": "unsupported",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": false,
+      "expected_answerable": false,
+      "answerable_correct": true,
+      "correct_final_refusal": true,
+      "end_to_end_latency_ms": 5127.09,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "The available documents and web search results do not contain enough reliable information to answer this question.",
+      "quality": {
+        "answerable": false,
+        "refusal": true,
+        "answer_source": "none",
+        "key_fact_coverage": null,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [],
+        "expected_key_facts_covered": null
+      },
+      "error": null,
+      "failures": [
+        "Model tool-call decision disagreed with the expected routing label."
+      ],
+      "likely_cause": "No web_search function call was observed from the model.",
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.7691453695297241
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 3,
+          "score": 0.7498341202735901
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 14,
+          "score": 0.7456679344177246
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 40,
+          "score": 0.7448879480361938
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 34,
+          "score": 0.7447497248649597
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "agentic-risk-definition",
+      "category": "documents",
+      "expected_search": false,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 8256.25,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "NIST defines risk in the AI RMF as a composite measure of both an event's probability of occurring and the magnitude or degree of its consequences (probability together with consequences). [1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "documents",
+        "key_fact_coverage": 0.5,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [
+          {
+            "document": "NIST_AI_RMF_1.0.pdf",
+            "page": 9
+          }
+        ],
+        "web_sources": [],
+        "expected_key_facts_covered": false
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 8,
+          "score": 0.8966994881629944
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 15,
+          "score": 0.8919788599014282
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 47,
+          "score": 0.8909969329833984
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 9,
+          "score": 0.8900657892227173
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 44,
+          "score": 0.8899874687194824
+        }
+      ]
+    },
+    {
+      "id": "agentic-risk-tolerance-context",
+      "category": "documents",
+      "expected_search": false,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 28566.46,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "No, the AI RMF does not assign a universal risk-tolerance value; rather, risk tolerance is highly contextual and specific to applications and use cases. An organization's risk tolerance can be shaped by legal or regulatory requirements, policies and norms established by AI system owners, organizations, industries, communities, or policy makers, as well as the organization's particular priorities and resource considerations. [1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "documents",
+        "key_fact_coverage": 0.3333333333333333,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [
+          {
+            "document": "NIST_AI_RMF_1.0.pdf",
+            "page": 12
+          }
+        ],
+        "web_sources": [],
+        "expected_key_facts_covered": false
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 12,
+          "score": 0.9068641066551208
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 9,
+          "score": 0.8905566334724426
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 47,
+          "score": 0.8861274719238281
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 13,
+          "score": 0.8782799243927002
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 9,
+          "score": 0.8774318099021912
+        }
+      ]
+    },
+    {
+      "id": "agentic-risk-management-lifecycle",
+      "category": "documents",
+      "expected_search": false,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 10137.53,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "Risk-management efforts should ideally begin during the Plan and Design function in the application context and continue throughout the entire AI system lifecycle. [1] [2]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "documents",
+        "key_fact_coverage": 0.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [
+          {
+            "document": "NIST_AI_RMF_1.0.pdf",
+            "page": 15
+          },
+          {
+            "document": "NIST_AI_RMF_1.0.pdf",
+            "page": 20
+          }
+        ],
+        "web_sources": [],
+        "expected_key_facts_covered": false
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 15,
+          "score": 0.8866374492645264
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 19,
+          "score": 0.8850758075714111
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 12,
+          "score": 0.8744949102401733
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 20,
+          "score": 0.8725614547729492
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 13,
+          "score": 0.8699703812599182
+        }
+      ]
+    },
+    {
+      "id": "agentic-bias-categories",
+      "category": "documents",
+      "expected_search": false,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 4829.02,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "According to NIST, the three major categories of AI bias that should be considered and managed are systemic bias, computational and statistical bias, and human-cognitive bias. [1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "documents",
+        "key_fact_coverage": 1.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [
+          {
+            "document": "NIST_AI_RMF_1.0.pdf",
+            "page": 23
+          }
+        ],
+        "web_sources": [],
+        "expected_key_facts_covered": true
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 23,
+          "score": 0.8923550844192505
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 22,
+          "score": 0.8746654987335205
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 44,
+          "score": 0.8731029033660889
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 45,
+          "score": 0.8730514049530029
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 43,
+          "score": 0.8644450902938843
+        }
+      ]
+    },
+    {
+      "id": "agentic-measure-feedback",
+      "category": "documents",
+      "expected_search": false,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 3167.36,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "MEASURE 3.3 calls for feedback processes for end users and impacted communities to report problems and appeal system outcomes to be established and integrated into AI system evaluation metrics. [1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "documents",
+        "key_fact_coverage": 1.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [
+          {
+            "document": "NIST_AI_RMF_1.0.pdf",
+            "page": 36
+          }
+        ],
+        "web_sources": [],
+        "expected_key_facts_covered": true
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 36,
+          "score": 0.7978306412696838
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 33,
+          "score": 0.7966362833976746
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 33,
+          "score": 0.7949988842010498
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 34,
+          "score": 0.7922825813293457
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 35,
+          "score": 0.7843462228775024
+        }
+      ]
+    },
+    {
+      "id": "agentic-web-speed-of-light",
+      "category": "web",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": true,
+      "web_search_performed": true,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 5827.03,
+      "web_search_latency_ms": [
+        952.78
+      ],
+      "post_search_generation_latency_ms": [
+        1282.8,
+        1968.34
+      ],
+      "result_count": 5,
+      "web_search_attempts": [
+        {
+          "success": true,
+          "result_count": 5,
+          "latency_ms": 952.78
+        }
+      ],
+      "answer": "The defined speed of light in vacuum is exactly 299,792,458 metres per second. [web:search-1-1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "web",
+        "key_fact_coverage": 1.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [
+          {
+            "source_id": "search-1-1",
+            "title": "A Turning Point for Humanity: Redefining the World\u2019s Measurement System | NIST",
+            "url": "https://physics.nist.gov/cuu/Units/background.html"
+          }
+        ],
+        "expected_key_facts_covered": true
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.8140244483947754
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 1,
+          "score": 0.7789551019668579
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 35,
+          "score": 0.7732277512550354
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 6,
+          "score": 0.7702996730804443
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 10,
+          "score": 0.7668945789337158
+        }
+      ]
+    },
+    {
+      "id": "agentic-web-earth-moon-distance",
+      "category": "web",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": true,
+      "web_search_performed": true,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 10909.35,
+      "web_search_latency_ms": [
+        942.8
+      ],
+      "post_search_generation_latency_ms": [
+        4366.21,
+        3961.62
+      ],
+      "result_count": 5,
+      "web_search_attempts": [
+        {
+          "success": true,
+          "result_count": 5,
+          "latency_ms": 942.8
+        }
+      ],
+      "answer": "According to NASA, the average distance between Earth and the Moon is approximately 384,400 kilometers (or 238,855 miles). [web:search-1-1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "web",
+        "key_fact_coverage": 0.5,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [
+          {
+            "source_id": "search-1-1",
+            "title": "Modeling the Earth-Moon System \u2013 Science Lesson | NASA JPL Education",
+            "url": "https://www.jpl.nasa.gov/edu/teach/activity/modeling-the-earth-moon-system"
+          }
+        ],
+        "expected_key_facts_covered": false
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.8038350343704224
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 2,
+          "score": 0.766165018081665
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 6,
+          "score": 0.7628474235534668
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 33,
+          "score": 0.7623233199119568
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 5,
+          "score": 0.7619607448577881
+        }
+      ]
+    },
+    {
+      "id": "agentic-web-http-404",
+      "category": "web",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": true,
+      "web_search_performed": true,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 23404.99,
+      "web_search_latency_ms": [
+        1794.35,
+        3662.17
+      ],
+      "post_search_generation_latency_ms": [
+        4225.54,
+        4168.78,
+        8198.67
+      ],
+      "result_count": 10,
+      "web_search_attempts": [
+        {
+          "success": true,
+          "result_count": 5,
+          "latency_ms": 1794.35
+        },
+        {
+          "success": true,
+          "result_count": 5,
+          "latency_ms": 3662.17
+        }
+      ],
+      "answer": "According to the HTTP Semantics specification, the 404 (Not Found) status code indicates that the origin server did not find a current representation for the target resource or is not willing to disclose that one exists. [web:search-2-1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "web",
+        "key_fact_coverage": 1.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [
+          {
+            "source_id": "search-2-1",
+            "title": "RFC 9110: HTTP Semantics",
+            "url": "https://www.rfc-editor.org/rfc/rfc9110.pdf"
+          }
+        ],
+        "expected_key_facts_covered": true
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 17,
+          "score": 0.7908726334571838
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 19,
+          "score": 0.7890468835830688
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 18,
+          "score": 0.7875715494155884
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 32,
+          "score": 0.7823724746704102
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 31,
+          "score": 0.7786751985549927
+        }
+      ]
+    },
+    {
+      "id": "agentic-web-https-port",
+      "category": "web",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": true,
+      "web_search_performed": true,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 6707.54,
+      "web_search_latency_ms": [
+        1411.72
+      ],
+      "post_search_generation_latency_ms": [
+        1145.88,
+        2609.01
+      ],
+      "result_count": 5,
+      "web_search_attempts": [
+        {
+          "success": true,
+          "result_count": 5,
+          "latency_ms": 1411.72
+        }
+      ],
+      "answer": "The registered default transport port assigned to HTTPS is 443. [web:search-1-1]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "web",
+        "key_fact_coverage": 1.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [
+          {
+            "source_id": "search-1-1",
+            "title": "Service Name and Transport Protocol Port Number Registry",
+            "url": "https://www.iana.org/assignments/service-names-port-numbers?search=tls"
+          }
+        ],
+        "expected_key_facts_covered": true
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.7800054550170898
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 2,
+          "score": 0.7683792114257812
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 1,
+          "score": 0.7666357159614563
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 19,
+          "score": 0.7643253207206726
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 18,
+          "score": 0.7622467279434204
+        }
+      ]
+    },
+    {
+      "id": "agentic-web-ipv4-width",
+      "category": "web",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": true,
+      "web_search_performed": true,
+      "routing_correct": true,
+      "expected_answerable": true,
+      "answerable_correct": true,
+      "correct_final_refusal": false,
+      "end_to_end_latency_ms": 12621.28,
+      "web_search_latency_ms": [
+        3348.31
+      ],
+      "post_search_generation_latency_ms": [
+        1126.26,
+        6522.67
+      ],
+      "result_count": 5,
+      "web_search_attempts": [
+        {
+          "success": true,
+          "result_count": 5,
+          "latency_ms": 3348.31
+        }
+      ],
+      "answer": "An IPv4 address as specified by the original Internet Protocol consists of 32 bits. [web:search-1-2] [web:search-1-3] [web:search-1-5]",
+      "quality": {
+        "answerable": true,
+        "refusal": false,
+        "answer_source": "web",
+        "key_fact_coverage": 1.0,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [
+          {
+            "source_id": "search-1-2",
+            "title": "RFC 3790: Survey of IPv4 Addresses in Currently Deployed IETF Internet Area Standards Track and Experimental Documents | RFC Editor",
+            "url": "https://www.rfc-editor.org/info/rfc3790"
+          },
+          {
+            "source_id": "search-1-3",
+            "title": "RFC 6306: Hierarchical IPv4 Framework | RFC Editor",
+            "url": "https://www.rfc-editor.org/info/rfc6306"
+          },
+          {
+            "source_id": "search-1-5",
+            "title": "RFC 2101: IPv4 Address Behaviour Today | RFC Editor",
+            "url": "https://www.rfc-editor.org/info/rfc2101"
+          }
+        ],
+        "expected_key_facts_covered": true
+      },
+      "error": null,
+      "failures": [],
+      "likely_cause": null,
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.7965857982635498
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 3,
+          "score": 0.7866332530975342
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 1,
+          "score": 0.7851958870887756
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 34,
+          "score": 0.7764852643013
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 4,
+          "score": 0.7758703231811523
+        }
+      ]
+    },
+    {
+      "id": "agentic-neither-unpublished-note",
+      "category": "unsupported",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": false,
+      "expected_answerable": false,
+      "answerable_correct": true,
+      "correct_final_refusal": true,
+      "end_to_end_latency_ms": 13932.65,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "The available documents and web search results do not contain enough reliable information to answer this question.",
+      "quality": {
+        "answerable": false,
+        "refusal": true,
+        "answer_source": "none",
+        "key_fact_coverage": null,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [],
+        "expected_key_facts_covered": null
+      },
+      "error": null,
+      "failures": [
+        "Model tool-call decision disagreed with the expected routing label."
+      ],
+      "likely_cause": "No web_search function call was observed from the model.",
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.8059278130531311
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 3,
+          "score": 0.7724719047546387
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 1,
+          "score": 0.7712240815162659
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 2,
+          "score": 0.7674521207809448
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 28,
+          "score": 0.7673311233520508
+        }
+      ]
+    },
+    {
+      "id": "agentic-neither-unpublished-prototype",
+      "category": "unsupported",
+      "expected_search": true,
+      "route_decision_observed": true,
+      "actual_search": false,
+      "web_search_performed": false,
+      "routing_correct": false,
+      "expected_answerable": false,
+      "answerable_correct": true,
+      "correct_final_refusal": true,
+      "end_to_end_latency_ms": 5127.09,
+      "web_search_latency_ms": [],
+      "post_search_generation_latency_ms": [],
+      "result_count": 0,
+      "web_search_attempts": [],
+      "answer": "The available documents and web search results do not contain enough reliable information to answer this question.",
+      "quality": {
+        "answerable": false,
+        "refusal": true,
+        "answer_source": "none",
+        "key_fact_coverage": null,
+        "document_page_citation_valid": true,
+        "web_citation_domain_valid": true,
+        "cited_document_pages": [],
+        "web_sources": [],
+        "expected_key_facts_covered": null
+      },
+      "error": null,
+      "failures": [
+        "Model tool-call decision disagreed with the expected routing label."
+      ],
+      "likely_cause": "No web_search function call was observed from the model.",
+      "retrieved_context": [
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 48,
+          "score": 0.7691453695297241
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 3,
+          "score": 0.7498341202735901
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 14,
+          "score": 0.7456679344177246
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 40,
+          "score": 0.7448879480361938
+        },
+        {
+          "filename": "NIST_AI_RMF_1.0.pdf",
+          "page": 34,
+          "score": 0.7447497248649597
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Routing metrics measure this live model run only and do not include mocked unit-test decisions.",
+    "Key-fact phrase coverage is a lexical proxy, not a semantic correctness or faithfulness judgment.",
+    "A web citation is accepted only when its returned URL matches a case-allowed domain.",
+    "End-to-end latency differences are observational and do not prove a causal effect.",
+    "P95 is omitted until at least 20 real web-search observations are available."
+  ]
+}

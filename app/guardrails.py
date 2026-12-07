@@ -31,16 +31,32 @@ def validate_question(question: str, max_chars: int) -> str:
     return question
 
 
-def is_grounded(answer: str, chunks: list[dict]) -> bool:
-    if not answer or not chunks:
+def is_grounded(
+    answer: str,
+    chunks: list[dict],
+    web_sources: list[dict] | None = None,
+) -> bool:
+    if not answer:
         return False
     indices = {int(value) for value in re.findall(r"\[(\d+)\]", answer)}
-    if not indices or any(index < 1 or index > len(chunks) for index in indices):
+    web_ids = set(re.findall(r"\[web:([A-Za-z0-9_-]+)\]", answer))
+    sources = web_sources or []
+    valid_web_ids = {source["source_id"] for source in sources}
+    if (
+        not indices
+        and not web_ids
+        or any(index < 1 or index > len(chunks) for index in indices)
+        or not web_ids.issubset(valid_web_ids)
+    ):
         return False
     answer_words = text_terms(answer)
     context_words = set()
     for index in indices:
         context_words.update(text_terms(chunks[index - 1]["text"]))
+    cited_web_ids = web_ids
+    for source in sources:
+        if source["source_id"] in cited_web_ids:
+            context_words.update(text_terms(source.get("snippet", "")))
     return bool(answer_words & context_words)
 
 
