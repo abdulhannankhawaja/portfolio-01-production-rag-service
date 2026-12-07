@@ -222,16 +222,19 @@ longer while the model is downloaded and initialized.
 
 ## Agentic public web search
 
-Web search is opt-in and disabled by default. When enabled, the Gemini-backed
-generator receives the user's question and retrieved document passages with
-`web_search` registered in Gemini's automatic function-calling mode. Gemini—not
-a similarity cutoff, keyword rule, or Python classifier—decides whether those
-passages contain enough evidence. If Gemini calls the function, the service
-searches Tavily, returns bounded search snippets to Gemini as untrusted
-evidence, and asks Gemini for a final structured answer. If Gemini reaches its
-rate limit and `GROQ_API_KEY` is configured, Groq can continue the same
-document/web-search task. Local extractive generation cannot perform tool
-calling and is not used as a fallback when this feature is enabled.
+Web search is opt-in and disabled by default. When enabled, the service first
+runs the regular document-grounded answer flow. If Gemini
+(or Groq after Gemini quota exhaustion) answers from the retrieved passages, it
+returns that answer and does not call Tavily. Only when document generation
+refuses does the service make a second, web-enabled generation attempt. For a
+very short topic query, an exact match in a retrieved passage returns a cited
+clarification instead of searching the web for an ambiguous keyword. The
+web-enabled attempt gives Gemini `web_search` as a
+registered function; the model decides whether public sources may help. If it
+calls the function, the service searches
+Tavily, returns bounded snippets as untrusted evidence, and asks the model for
+a final structured answer. The same quota fallback policy applies to both
+stages. Local extractive generation is not used when web search is enabled.
 The model supplies official-domain filters for named institutions and
 standards. The server validates the proposal, ignores unrelated domains, and
 adds known canonical sources for topics such as NIST constants, HTTP standards,

@@ -60,9 +60,10 @@ question
   -> E5 query embedding
   -> Chroma cosine search, READY-only
   -> distance-to-similarity conversion and threshold diagnostics
-  -> document-only generation when web search is disabled
-  -> Gemini automatic function-call decision when web search is enabled
-  -> Groq continuation only after Gemini quota/rate-limit exhaustion (optional)
+  -> document-grounded generation first (Gemini, or Groq after quota exhaustion)
+  -> cited clarification for a short topic with an exact document-term match
+  -> only on document refusal: Gemini automatic function-call decision
+  -> optional Groq continuation after Gemini quota/rate-limit exhaustion
   -> optional bounded Tavily query and untrusted result snippets
   -> structured final answer and source-id validation
   -> output leak/grounding checks
@@ -77,7 +78,7 @@ to every prompt injection or establish semantic truth.
 
 ### Provider quota fallback
 
-When `GROQ_API_KEY` is configured, `RAGService` retries document and agentic
+When `GROQ_API_KEY` is configured, `RAGService` retries document and web-enabled
 generation with the Groq-compatible provider only after Gemini's bounded
 retries end in a rate-limit/quota error. Authentication failures, malformed
 output, timeouts, and other provider errors are not used to trigger fallback.
@@ -88,13 +89,15 @@ the external request.
 
 ### Agentic web search (opt-in)
 
-The `WEB_SEARCH_ENABLED` setting enables an explicit function-calling loop for
-Gemini in the `Generator` and for Groq when Gemini quota fallback is active.
-The model receives the user question, retrieved text and metadata, and the
-cosine score as diagnostic context. The service does not use a threshold, empty
-result check, keyword classifier, or Python routing rule to decide whether to
-search. Both providers use automatic function selection. `gemini-2.5-flash` is
-the Gemini project default.
+The `WEB_SEARCH_ENABLED` setting preserves the normal document answer path and
+adds a web-enabled fallback only when that first answer is a refusal. Answerable
+document responses never enter function-calling generation or call Tavily.
+The fallback receives the question and all retrieved passages, including
+below-threshold passages, and uses the Gemini function-calling loop (or Groq
+after Gemini quota exhaustion). This makes document refusal the explicit
+boundary for considering external evidence; similarity alone does not trigger
+web search. Both providers use automatic function selection.
+`gemini-2.5-flash` is the Gemini project default.
 
 ```mermaid
 sequenceDiagram
@@ -105,16 +108,20 @@ sequenceDiagram
   participant T as Tavily
   U->>R: Question (authenticated owner scope)
   R->>R: Retrieve chunks; keep score threshold diagnostic
-  R->>G: Question + retrieved evidence + web_search (AUTO)
-  alt Model returns web_search function call
-    G-->>R: Function call with concise query and optional official domain
-    R->>T: Question-derived query and validated domain filter only
-    T-->>R: Bounded results and actual HTTP(S) URLs
-    R->>G: Function response as untrusted result data
-    G-->>R: Final structured answer and cited source IDs
-  else Model does not call web_search
-    G-->>R: Document-only draft
-    R->>G: Final structured answer constrained to retrieved chunks
+  R->>G: Regular document-only generation over eligible passages
+  alt Document answer is supported
+    G-->>R: Structured answer with document citations
+  else Document generation refuses
+    R->>G: Question + retrieved evidence + web_search (AUTO)
+    alt Model returns web_search function call
+      G-->>R: Function call with concise query and optional official domain
+      R->>T: Question-derived query and validated domain filter only
+      T-->>R: Bounded results and actual HTTP(S) URLs
+      R->>G: Function response as untrusted result data
+      G-->>R: Final structured answer and cited source IDs
+    else Model does not call web_search
+      G-->>R: Structured refusal
+    end
   end
   opt Gemini quota/rate limit exhausted and Groq configured
     R->>Q: Retry current generation on backup provider
@@ -127,16 +134,18 @@ sequenceDiagram
   R->>U: Answer + independent document citations/web sources
 ```
 
-The routing turn uses a registered `web_search(query, include_domains)` declaration
-with the active provider's `AUTO` function-calling mode. A bounded manual loop executes only
-structured model function-call objects; its tool-call budget prevents repeated
-searching. The final synthesis is a separate JSON-mode request to the active provider,
-so answer validation does not depend on combining output schemas with tool
-calling in a single request. If the model does not call the function, the
-service does not silently search as a fallback. Empty or below-threshold
-retrieval still reaches the active provider in enabled mode; all fetched chunks
-are retained as evidence/diagnostics. When the feature is disabled, existing
-threshold and local extractive behavior remains unchanged.
+The fallback routing turn uses a registered `web_search(query, include_domains)`
+declaration with the active provider's `AUTO` function-calling mode. A bounded
+manual loop executes only structured model function-call objects; its tool-call
+budget prevents repeated searching. The final synthesis is a separate JSON-mode
+request to the active provider, so answer validation does not depend on
+combining output schemas with tool calling in a single request. If the model
+does not call the function, the service does not silently search as a fallback.
+Empty or below-threshold
+retrieval can still proceed to the web-enabled fallback after the document-only
+stage refuses; all fetched chunks are retained as evidence/diagnostics. When
+the feature is disabled, existing threshold and local extractive behavior
+remains unchanged.
 
 Tavily is the only supported provider. Its HTTP search endpoint is called with
 a bounded query/result count, timeout, and retry budget; generated answers and

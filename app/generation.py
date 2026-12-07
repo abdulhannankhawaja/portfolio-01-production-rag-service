@@ -163,6 +163,72 @@ class Generator:
         self.input_cost_per_million = input_cost_per_million
         self.output_cost_per_million = output_cost_per_million
 
+    def generate_topic_clarification(
+        self,
+        question: str,
+        chunks: list[dict],
+    ) -> GenerationResult | None:
+        question_words = re.findall(r"[^\W\d_]+", question.casefold())
+        topic_terms = set(question_words) - STOP_WORDS
+        if len(question.split()) > 3 or not 1 <= len(topic_terms) <= 2:
+            return None
+
+        matches = []
+        for rank, chunk in enumerate(chunks):
+            chunk_terms = set(re.findall(r"[^\W\d_]+", chunk["text"].casefold()))
+            overlap = topic_terms & chunk_terms
+            if overlap:
+                score = chunk.get("score", 0.0)
+                if not isinstance(score, (int, float)):
+                    score = 0.0
+                matches.append((
+                    len(overlap),
+                    score,
+                    -rank,
+                    chunk,
+                    overlap,
+                ))
+        if not matches:
+            return None
+
+        best_match = max(matches, key=lambda item: item[:3])
+        chunk = best_match[3]
+        matched_terms = best_match[4]
+        topic_label = " ".join(sorted(matched_terms))
+        answer_prefix = f'The documents mention "{topic_label}"'
+        if not (topic_terms & text_terms(question)):
+            matched_sentence = next(
+                (
+                    sentence
+                    for sentence in re.split(
+                        r"(?<=[.!?])\s+|(?<=[。！？])",
+                        chunk["text"],
+                    )
+                    if matched_terms & set(
+                        re.findall(r"[^\W\d_]+", sentence.casefold())
+                    )
+                ),
+                "",
+            )
+            related_terms = text_terms(matched_sentence) - topic_terms
+            if not related_terms:
+                return None
+            related_term = sorted(
+                related_terms,
+                key=lambda term: (-len(term), term),
+            )[0]
+            answer_prefix += f' in a passage about "{related_term}"'
+        answer = (
+            f"{answer_prefix}, but this topic is too broad to answer reliably. "
+            "Please ask a specific question about it."
+        )
+        return GenerationResult(
+            answer,
+            True,
+            [chunk.get("chunk_id", "retrieved-1")],
+            "document-topic-clarification",
+        )
+
     def generate(self, question: str, chunks: list[dict]) -> GenerationResult:
         if not chunks:
             return GenerationResult(REFUSAL_TEXT, False, [], "refusal")

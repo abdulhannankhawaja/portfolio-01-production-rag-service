@@ -131,6 +131,11 @@ This section reports the **12-case extension** in `eval/agentic_golden.json` sep
 
 Run date: 2026-12-07; model: `gemini-3.5-flash-lite`; Groq fallback: `openai/gpt-oss-20b`; search provider: `tavily`.
 
+This snapshot predates the document-first routing change described above. Its
+routing metrics measure the earlier model-first experiment and are retained as
+historical results, not as a benchmark of the current flow. Re-run the live
+evaluation after Gemini is responding normally to refresh current metrics.
+
 - **Routing accuracy:** 0.833 (10 correct out of 12 observed decisions; 0 unobserved).
 - **Correct search decisions / no-search decisions:** 5 / 5.
 - **False searches / missed searches:** 0 / 2.

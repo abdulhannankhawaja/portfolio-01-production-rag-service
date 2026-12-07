@@ -660,63 +660,48 @@ def test_ask_applies_configured_similarity_threshold(memory_store, monkeypatch):
     assert response.json()["retrieved_chunks"][0]["score"] == 0.69
 
 
-def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
+def test_agentic_mode_answers_from_documents_before_considering_web_search(
     memory_store,
     monkeypatch,
 ):
     memory_store.query_results = [{
         "chunk_id": "doc-1:0",
-        "text": "Private document text must not be sent to web search.",
+        "text": "The public fact is 42 and is documented here.",
         "document_id": "doc-1",
-        "filename": "private.txt",
+        "filename": "guide.txt",
         "page": 1,
         "chunk_index": 0,
         "score": 0.99,
     }]
     monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
-    monkeypatch.setattr(app_module.settings, "web_search_max_tool_calls", 2)
     monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
     search_requests = []
     provider = type("FakeSearch", (), {
         "search": lambda self, query, source_prefix, include_domains=None: (
             search_requests.append((query, source_prefix, include_domains))
-            or [WebSearchResult(
-                source_id=f"{source_prefix}-1",
-                title="Public fact",
-                url="https://example.org/fact",
-                snippet="The public fact is 42.",
-            )]
+            or pytest.fail("document-supported questions must not trigger search")
         ),
     })()
     monkeypatch.setattr(app_module, "web_search_client", provider)
 
-    def generate_agentic(
-        question,
-        chunks,
-        web_search,
-        max_tool_calls,
-        post_search_span=None,
-        on_tool_call=None,
-        on_route_decision=None,
-    ):
+    def generate(question, chunks):
+        assert question == "What is the public fact?"
         assert chunks[0]["text"] == memory_store.query_results[0]["text"]
-        if on_route_decision is not None:
-            on_route_decision(True)
-        if on_tool_call is not None:
-            on_tool_call()
-        source = web_search("public fact", "search-1")[0]
         return GenerationResult(
             "The public fact is 42.",
             True,
-            [],
+            ["doc-1:0"],
             "gemini:test-model",
-            cited_web_source_ids=[source.source_id],
-            web_sources=[source],
-            web_search_performed=True,
-            web_search_tool_called=True,
         )
 
-    monkeypatch.setattr(app_module.generator, "generate_agentic", generate_agentic)
+    monkeypatch.setattr(app_module.generator, "generate", generate)
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate_agentic",
+        lambda *_args, **_kwargs: pytest.fail(
+            "document-supported questions must not enter agentic generation"
+        ),
+    )
     response = client.post(
         "/questions",
         json={"question": "What is the public fact?"},
@@ -724,23 +709,71 @@ def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
 
     assert response.status_code == 200
     result = response.json()
-    assert search_requests == [("public fact", "search-1", [])]
-    assert result["answer_source"] == "web"
-    assert result["web_search_performed"] is True
-    assert result["citations"] == []
-    assert result["web_sources"][0]["url"] == "https://example.org/fact"
-    assert "[web:search-1-1]" in result["answer"]
+    assert search_requests == []
+    assert result["answer_source"] == "documents"
+    assert result["web_search_performed"] is False
+    assert [citation["chunk_id"] for citation in result["citations"]] == ["doc-1:0"]
+    assert result["web_sources"] == []
     trace_id = response.headers["X-Request-ID"]
     report = client.get("/observability").json()
     trace = next(item for item in report["traces"] if item["trace_id"] == trace_id)
     spans = {span["name"]: span for span in trace["spans"]}
-    assert trace["answer_source"] == "web"
-    assert trace["web_search_performed"] is True
-    assert spans["agent_routing"]["attributes"]["tool_call_observed"] is True
-    assert spans["agent_routing"]["attributes"]["route_decision_observed"] is True
-    assert spans["web_search"]["attributes"]["success"] is True
-    assert spans["web_search"]["attributes"]["result_count"] == 1
-    assert "public fact" not in str(trace)
+    assert trace["answer_source"] == "documents"
+    assert trace["web_search_performed"] is False
+    assert spans["agent_routing"]["attributes"] == {
+        "provider": "gemini",
+        "trigger": "document_answer",
+        "route_decision_observed": True,
+        "tool_call_observed": False,
+    }
+    assert "web_search" not in spans
+
+
+@pytest.mark.parametrize("question,topic", [("generative", "generative"), ("AI", "ai")])
+def test_short_topic_query_with_document_match_is_clarified_without_provider_calls(
+    memory_store,
+    monkeypatch,
+    question,
+    topic,
+):
+    memory_store.query_results = [{
+        "chunk_id": "doc-1:0",
+        "text": (
+            "Generative AI systems can create new content. "
+            "The profile discusses governance."
+        ),
+        "document_id": "doc-1",
+        "filename": "guide.txt",
+        "page": 1,
+        "chunk_index": 0,
+        "score": 0.72,
+    }]
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate",
+        lambda *_: pytest.fail(
+            "ambiguous topic queries should not call a generation provider"
+        ),
+    )
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate_agentic",
+        lambda *_args, **_kwargs: pytest.fail(
+            "a short topic matched in documents should not trigger web fallback"
+        ),
+    )
+
+    response = client.post("/questions", json={"question": question})
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["answer_source"] == "documents"
+    assert result["web_search_performed"] is False
+    assert f'documents mention "{topic}"' in result["answer"]
+    assert "too broad to answer reliably" in result["answer"]
+    assert [citation["chunk_id"] for citation in result["citations"]] == ["doc-1:0"]
 
 
 def test_agentic_empty_retrieval_reaches_model_without_application_router(
@@ -807,6 +840,22 @@ def test_agentic_mixed_answer_keeps_document_and_web_citations_separate(
     }]
     monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
     monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    generation_stages = []
+
+    def generate_from_documents(*_):
+        generation_stages.append("documents")
+        return GenerationResult(
+            REFUSAL_TEXT,
+            False,
+            [],
+            "gemini:test-model",
+        )
+
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate",
+        generate_from_documents,
+    )
     source = WebSearchResult(
         source_id="search-1-1",
         title="Public fact",
@@ -820,6 +869,7 @@ def test_agentic_mixed_answer_keeps_document_and_web_citations_separate(
     )
 
     def generate_agentic(question, chunks, web_search, max_tool_calls, **kwargs):
+        generation_stages.append("web_fallback")
         returned_source = web_search("public fact", "search-1")[0]
         return GenerationResult(
             "The NIST document identifies governance; the public source confirms 42.",
@@ -837,6 +887,7 @@ def test_agentic_mixed_answer_keeps_document_and_web_citations_separate(
 
     assert response.status_code == 200
     result = response.json()
+    assert generation_stages == ["documents", "web_fallback"]
     assert result["answer_source"] == "mixed"
     assert [citation["chunk_id"] for citation in result["citations"]] == ["doc-1:0"]
     assert [source["source_id"] for source in result["web_sources"]] == ["search-1-1"]
@@ -1035,6 +1086,16 @@ def test_agentic_groq_fallback_reuses_completed_web_search(
     monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
     monkeypatch.setattr(app_module.settings, "web_search_max_tool_calls", 2)
     monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate",
+        lambda *_: GenerationResult(
+            REFUSAL_TEXT,
+            False,
+            [],
+            "gemini:test-model",
+        ),
+    )
     source = WebSearchResult(
         source_id="search-1-1",
         title="Public fact",
