@@ -484,10 +484,20 @@ class RAGService:
                 root_error = exc
                 while root_error.__cause__ is not None:
                     root_error = root_error.__cause__
+                error_traceback = root_error.__traceback__
+                while error_traceback is not None and error_traceback.tb_next is not None:
+                    error_traceback = error_traceback.tb_next
+                error_location = (
+                    f"{Path(error_traceback.tb_frame.f_code.co_filename).name}:"
+                    f"{error_traceback.tb_lineno}"
+                    if error_traceback is not None
+                    else "unknown"
+                )
                 logger.warning(
-                    "answer generation failed stage=%s error_type=%s",
+                    "answer generation failed stage=%s error_type=%s location=%s",
                     generation_stage,
                     type(root_error).__name__,
+                    error_location,
                 )
                 raise ServiceError(503, "Answer generation is unavailable") from exc
         else:

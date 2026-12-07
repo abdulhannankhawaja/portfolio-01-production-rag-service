@@ -825,6 +825,25 @@ def test_agentic_empty_retrieval_reaches_model_without_application_router(
     assert routing["attributes"]["tool_call_observed"] is False
 
 
+def test_agentic_failure_logs_safe_error_location(memory_store, monkeypatch, caplog):
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate_agentic",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            ValueError("provider output must not be logged")
+        ),
+    )
+
+    response = client.post("/questions", json={"question": "Question with no evidence?"})
+
+    assert response.status_code == 503
+    assert "error_type=ValueError" in caplog.text
+    assert "location=" in caplog.text
+    assert "provider output must not be logged" not in caplog.text
+
+
 def test_agentic_mixed_answer_keeps_document_and_web_citations_separate(
     memory_store,
     monkeypatch,
