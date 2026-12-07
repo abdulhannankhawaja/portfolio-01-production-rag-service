@@ -1,5 +1,6 @@
 import json
 import math
+import statistics
 import sqlite3
 import time
 import uuid
@@ -41,6 +42,9 @@ class Trace:
     cost_usd: float | None = None
     model: str | None = None
     retrieved_chunks: int = 0
+    answer_source: str | None = None
+    web_search_performed: bool = False
+    refusal: bool | None = None
     root_span_id: str = ""
 
 
@@ -86,7 +90,10 @@ class Observability:
                     token_source TEXT NOT NULL,
                     cost_usd REAL,
                     model TEXT,
-                    retrieved_chunks INTEGER NOT NULL
+                    retrieved_chunks INTEGER NOT NULL,
+                    answer_source TEXT,
+                    web_search_performed INTEGER NOT NULL DEFAULT 0,
+                    refusal INTEGER
                 );
                 CREATE TABLE IF NOT EXISTS spans (
                     trace_id TEXT NOT NULL REFERENCES traces(trace_id) ON DELETE CASCADE,
@@ -105,6 +112,19 @@ class Observability:
                     ON spans(trace_id);
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(traces)")
+            }
+            for name, declaration in (
+                ("answer_source", "TEXT"),
+                ("web_search_performed", "INTEGER NOT NULL DEFAULT 0"),
+                ("refusal", "INTEGER"),
+            ):
+                if name not in columns:
+                    connection.execute(
+                        f"ALTER TABLE traces ADD COLUMN {name} {declaration}"
+                    )
 
     def start_trace(
         self, trace_id: str, method: str, path: str
@@ -175,6 +195,25 @@ class Observability:
         trace.model = model
         trace.retrieved_chunks = retrieved_chunks
 
+    def set_web_search_performed(self, performed: bool) -> None:
+        trace = _active_trace.get()
+        if trace is not None:
+            trace.web_search_performed = performed
+
+    def set_answer_metrics(
+        self,
+        *,
+        answer_source: str | None,
+        refusal: bool,
+        web_search_performed: bool,
+    ) -> None:
+        trace = _active_trace.get()
+        if trace is None:
+            return
+        trace.answer_source = answer_source
+        trace.refusal = refusal
+        trace.web_search_performed = web_search_performed
+
     def finish_trace(
         self,
         trace: Trace,
@@ -203,8 +242,9 @@ class Observability:
                     INSERT OR REPLACE INTO traces (
                         trace_id, started_at, method, path, status_code, duration_ms,
                         is_question, input_tokens, output_tokens, token_source,
-                        cost_usd, model, retrieved_chunks
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        cost_usd, model, retrieved_chunks, answer_source,
+                        web_search_performed, refusal
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         trace.trace_id,
@@ -220,6 +260,9 @@ class Observability:
                         trace.cost_usd,
                         trace.model,
                         trace.retrieved_chunks,
+                        trace.answer_source,
+                        int(trace.web_search_performed),
+                        None if trace.refusal is None else int(trace.refusal),
                     ),
                 )
                 connection.executemany(
@@ -268,7 +311,7 @@ class Observability:
             rows = connection.execute(
                 """
                 SELECT duration_ms, status_code, is_question, input_tokens,
-                       output_tokens, token_source, cost_usd
+                       output_tokens, token_source, cost_usd, web_search_performed
                 FROM traces
                 """
             ).fetchall()
@@ -276,7 +319,8 @@ class Observability:
                 """
                 SELECT trace_id, started_at, method, path, status_code, duration_ms,
                        is_question, input_tokens, output_tokens, token_source,
-                       cost_usd, model, retrieved_chunks
+                       cost_usd, model, retrieved_chunks, answer_source,
+                       web_search_performed, refusal
                 FROM traces ORDER BY started_at DESC LIMIT ?
                 """,
                 (recent_limit,),
@@ -285,6 +329,9 @@ class Observability:
             traces = []
             for row in recent:
                 item = dict(row)
+                item["web_search_performed"] = bool(item["web_search_performed"])
+                if item["refusal"] is not None:
+                    item["refusal"] = bool(item["refusal"])
                 item["spans"] = [
                     {
                         "span_id": span["span_id"],
@@ -311,6 +358,32 @@ class Observability:
         known_costs = [row["cost_usd"] for row in questions if row["cost_usd"] is not None]
         failed = sum(row["status_code"] >= 400 for row in rows)
         question_count = len(questions)
+        document_only_latencies = [
+            row["duration_ms"]
+            for row in questions
+            if not row["web_search_performed"]
+        ]
+        web_assisted_latencies = [
+            row["duration_ms"]
+            for row in questions
+            if row["web_search_performed"]
+        ]
+        with self._connect() as connection:
+            search_spans = connection.execute(
+                """
+                SELECT duration_ms, status
+                FROM spans WHERE name = 'web_search'
+                """
+            ).fetchall()
+            post_search_spans = connection.execute(
+                """
+                SELECT duration_ms FROM spans WHERE name = 'post_search_generation'
+                """
+            ).fetchall()
+        search_latencies = [row["duration_ms"] for row in search_spans]
+        post_generation_latencies = [row["duration_ms"] for row in post_search_spans]
+        mean = lambda values: round(statistics.mean(values), 2) if values else None
+        median = lambda values: round(statistics.median(values), 2) if values else None
         return {
             "request_count": len(rows),
             "question_count": question_count,
@@ -334,6 +407,41 @@ class Observability:
                     if known_costs else None
                 ),
                 "questions_with_known_cost": len(known_costs),
+            },
+            "agentic": {
+                "web_assisted_questions": sum(row["web_search_performed"] for row in questions),
+                "document_only_questions": sum(not row["web_search_performed"] for row in questions),
+                "web_search_tool_calls": len(search_spans),
+                "web_search_failures": sum(row["status"] == "error" for row in search_spans),
+                "web_search_latency_ms": {
+                    "mean": mean(search_latencies),
+                    "median": median(search_latencies),
+                    "p95": (
+                        self._percentile(search_latencies, 0.95)
+                        if len(search_latencies) >= 20
+                        else None
+                    ),
+                    "observations": len(search_latencies),
+                },
+                "post_search_generation_latency_ms": {
+                    "mean": mean(post_generation_latencies),
+                    "median": median(post_generation_latencies),
+                    "observations": len(post_generation_latencies),
+                },
+                "end_to_end_latency_ms": {
+                    "document_only_mean": mean(document_only_latencies),
+                    "web_assisted_mean": mean(web_assisted_latencies),
+                    "observed_mean_difference": (
+                        round(
+                            statistics.mean(web_assisted_latencies)
+                            - statistics.mean(document_only_latencies),
+                            2,
+                        )
+                        if document_only_latencies and web_assisted_latencies
+                        else None
+                    ),
+                    "difference_is_causal": False,
+                },
             },
             "traces": traces,
         }

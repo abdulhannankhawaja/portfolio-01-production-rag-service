@@ -20,6 +20,7 @@ from app.auth import (
     decode_access_token,
 )
 from app.generation import Generator
+from app.groq_generation import GroqGenerator
 from app.observability import Observability
 from app.schemas import (
     DocumentOut,
@@ -32,6 +33,7 @@ from app.schemas import (
 )
 from app.services import RAGService, ServiceError
 from app.storage import VectorStore
+from app.web_search import TavilySearch
 
 
 logger = logging.getLogger("rag.request")
@@ -40,8 +42,8 @@ app = FastAPI(
     title=settings.app_name,
     description=(
         "Upload PDF, DOCX, TXT, MD, or PPTX documents, retrieve ranked passages, "
-        "and ask questions "
-        "with citations limited to chunks returned for that request."
+        "and ask questions with document citations validated against the current "
+        "request. Optional agentic web search returns separate, validated web sources."
     ),
     version="1.0.0",
 )
@@ -65,8 +67,28 @@ generator = Generator(
     input_cost_per_million=settings.gemini_input_cost_per_million,
     output_cost_per_million=settings.gemini_output_cost_per_million,
 )
+fallback_generator = (
+    GroqGenerator(
+        settings.groq_api_key,
+        settings.groq_model,
+        temperature=settings.llm_temperature,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+    if settings.groq_api_key
+    else None
+)
 observability = Observability(settings.data_dir / "observability.sqlite3")
 user_store = UserStore(settings.data_dir / "users.sqlite3")
+web_search_client = (
+    TavilySearch(
+        settings.tavily_api_key or "",
+        max_results=settings.web_search_max_results,
+        timeout_seconds=settings.web_search_timeout_seconds,
+        max_retries=settings.web_search_max_retries,
+    )
+    if settings.web_search_enabled
+    else None
+)
 bearer_scheme = HTTPBearer(auto_error=False)
 if "jwt_secret_key" not in settings.model_fields_set:
     logger.warning(
@@ -105,7 +127,14 @@ RATE_LIMITED_PATHS = {
 
 
 def service() -> RAGService:
-    return RAGService(store, generator, settings, observability)
+    return RAGService(
+        store,
+        generator,
+        settings,
+        observability,
+        web_search=web_search_client,
+        fallback_generator=fallback_generator,
+    )
 
 
 def current_user(
@@ -350,8 +379,8 @@ async def delete_document(document_id: str, user: dict = Depends(current_user)):
     response_model=QuestionResponse,
     summary="Ask a grounded question",
     description=(
-        "Returns an answer, citations validated against this request's retrieval "
-        "results, and all retrieved chunks including rank and cosine similarity."
+        "Returns a grounded answer, document citations and separate web sources "
+        "when enabled, plus all retrieved chunks and similarity diagnostics."
     ),
     responses={
         400: {"description": "Question blocked by input guardrail"},

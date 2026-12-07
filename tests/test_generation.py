@@ -136,6 +136,42 @@ def test_provider_rate_limit_is_not_hidden_as_a_success(monkeypatch):
         )
 
 
+def test_gemini_rate_limit_retry_honors_retry_after(monkeypatch):
+    response_text = json.dumps({
+        "answer": "The passage describes risk governance.",
+        "answerable": True,
+        "cited_chunk_ids": ["doc-1:0"],
+    })
+    calls = []
+    delays = []
+
+    class RateLimit(Exception):
+        code = 429
+        response = SimpleNamespace(headers={"Retry-After": "3"})
+
+    class Models:
+        def generate_content(self, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RateLimit()
+            return SimpleNamespace(text=response_text)
+
+    monkeypatch.setattr(
+        "app.generation.genai.Client",
+        lambda **kwargs: SimpleNamespace(models=Models()),
+    )
+    monkeypatch.setattr("app.generation.time.sleep", delays.append)
+
+    result = Generator("test-key", "test-model", max_retries=1).generate(
+        "What is described?",
+        [{"chunk_id": "doc-1:0", "text": "The passage describes risk governance."}],
+    )
+
+    assert result.answerable is True
+    assert len(calls) == 2
+    assert delays == [3.0]
+
+
 def test_local_generator_refuses_when_no_retrieved_sentence_matches():
     generator = Generator(api_key=None, model="local")
 

@@ -633,7 +633,16 @@ def main() -> None:
         "- Do not treat key-term coverage or embedding similarity as confidence.",
         "",
     ])
-    OUTPUT_PATH.write_text("\n".join(report), encoding="utf-8")
+    report_text = "\n".join(report)
+    if OUTPUT_PATH.is_file():
+        existing_report = OUTPUT_PATH.read_text(encoding="utf-8")
+        agentic_marker = "## Agentic Web Search Evaluation"
+        if agentic_marker in existing_report:
+            report_text += "\n\n" + agentic_marker + existing_report.split(
+                agentic_marker,
+                1,
+            )[1]
+    OUTPUT_PATH.write_text(report_text, encoding="utf-8")
     print(json.dumps({
         "gold_cases": len(cases),
         "retrieval_results": [

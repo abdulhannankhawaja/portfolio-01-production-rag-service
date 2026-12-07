@@ -1,16 +1,23 @@
+import logging
 import uuid
 from contextlib import nullcontext
 from pathlib import Path
 
 from app.config import Settings
 from app.generation import (
+    AGENTIC_REFUSAL_TEXT,
     SYSTEM_PROMPT,
     Generator,
     GenerationRateLimitError,
     GenerationResult,
     REFUSAL_TEXT,
 )
-from app.guardrails import contains_sensitive_output, is_grounded, validate_question
+from app.groq_generation import GroqGenerator
+from app.guardrails import (
+    contains_sensitive_output,
+    is_grounded,
+    validate_question,
+)
 from app.ingestion import extract_text, sha256_bytes, split_text
 from app.observability import Observability
 from app.schemas import Citation, DocumentOut, QuestionResponse
@@ -19,6 +26,15 @@ from app.storage import (
     EmbeddingRateLimitError,
     VectorStore,
 )
+from app.web_search import (
+    TavilySearch,
+    WebSearchAuthenticationError,
+    WebSearchError,
+    WebSearchRateLimitError,
+    WebSearchResult,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class ServiceError(Exception):
@@ -49,11 +65,15 @@ class RAGService:
         generator: Generator,
         settings: Settings,
         telemetry: Observability | None = None,
+        web_search: TavilySearch | None = None,
+        fallback_generator: GroqGenerator | None = None,
     ):
         self.store = store
         self.generator = generator
         self.settings = settings
         self.telemetry = telemetry
+        self.web_search = web_search
+        self.fallback_generator = fallback_generator
 
     def upload_document(
         self,
@@ -190,6 +210,7 @@ class RAGService:
             }
             for rank, chunk in enumerate(retrieved, start=1)
         ]
+        agentic_enabled = self.settings.web_search_enabled
         if self.telemetry:
             with self.telemetry.span(
                 "reranking",
@@ -197,7 +218,7 @@ class RAGService:
             ) as span:
                 span.skip("No separate reranker is configured")
             score_filter_span = self.telemetry.span(
-                "score_filter",
+                "score_diagnostics" if agentic_enabled else "score_filter",
                 {"minimum_score": self.settings.min_retrieval_score},
             )
         else:
@@ -214,10 +235,20 @@ class RAGService:
                 output_tokens=None,
                 token_source="unavailable",
                 cost_usd=0.0 if not self.generator.api_key else None,
-                model="refusal" if not eligible else self.generator.model,
+                model=(
+                    self.generator.model
+                    if agentic_enabled or eligible
+                    else "refusal"
+                ),
                 retrieved_chunks=len(fetched),
             )
-        if not eligible:
+        refusal_text = AGENTIC_REFUSAL_TEXT if agentic_enabled else REFUSAL_TEXT
+        topic_clarification = (
+            self.generator.generate_topic_clarification(question, fetched)
+            if agentic_enabled
+            else None
+        )
+        if not eligible and not agentic_enabled:
             if self.telemetry:
                 with self.telemetry.span(
                     "llm_call",
@@ -233,7 +264,243 @@ class RAGService:
                 False,
             )
 
-        try:
+        if agentic_enabled and topic_clarification is not None:
+            topic_span = (
+                self.telemetry.span(
+                    "topic_clarification",
+                    {
+                        "provider": "local",
+                        "retrieved_chunks": len(fetched),
+                    },
+                )
+                if self.telemetry
+                else nullcontext()
+            )
+            with topic_span:
+                generated = topic_clarification
+            self._record_no_search_route("local", "short_topic_match")
+        elif agentic_enabled:
+            if not self.generator.api_key:
+                raise ServiceError(
+                    503,
+                    "Agentic web search requires configured Gemini credentials",
+                )
+            if self.web_search is None:
+                raise ServiceError(
+                    503,
+                    "Agentic web search is enabled but Tavily is not configured",
+                )
+            generation_stage = "document"
+            try:
+                active_generator = self.generator
+                document_generation_span = (
+                    self.telemetry.span(
+                        "llm_call" if eligible else "extractive_generation",
+                        {
+                            "provider": "gemini" if eligible else "not_called",
+                            "model": self.generator.model,
+                            "retrieved_chunks": len(eligible),
+                        },
+                    )
+                    if self.telemetry
+                    else nullcontext()
+                )
+                try:
+                    with document_generation_span:
+                        generated = self.generator.generate(question, eligible)
+                except GenerationRateLimitError as exc:
+                    if self.fallback_generator is None:
+                        raise
+                    fallback_span = (
+                        self.telemetry.span(
+                            "llm_fallback",
+                            {
+                                "from_provider": "gemini",
+                                "to_provider": "groq",
+                                "reason": "rate_limit",
+                            },
+                        )
+                        if self.telemetry
+                        else nullcontext()
+                    )
+                    try:
+                        with fallback_span:
+                            generated = self.fallback_generator.generate(
+                                question,
+                                eligible,
+                            )
+                    except GenerationRateLimitError as fallback_exc:
+                        raise ServiceError(
+                            429,
+                            "Gemini and Groq generation providers are rate-limited",
+                        ) from fallback_exc
+                    except Exception as fallback_exc:
+                        raise ServiceError(
+                            503,
+                            "Groq fallback generation is unavailable",
+                        ) from fallback_exc
+                    active_generator = self.fallback_generator
+
+                if generated.answerable:
+                    self._record_no_search_route(
+                        (
+                            "groq"
+                            if active_generator is self.fallback_generator
+                            else "gemini"
+                        ),
+                        "document_answer",
+                    )
+
+                if not generated.answerable:
+                    generation_stage = "web_fallback"
+                    search_cache: dict[
+                        tuple[str, str, tuple[str, ...]],
+                        list[WebSearchResult],
+                    ] = {}
+                    routing_span_context = (
+                        self.telemetry.span(
+                            "agent_routing",
+                            {
+                                "provider": (
+                                    "groq"
+                                    if active_generator is self.fallback_generator
+                                    else "gemini"
+                                ),
+                                "tool_selection": "AUTO",
+                                "trigger": "document_refusal",
+                            },
+                        )
+                        if self.telemetry
+                        else nullcontext(None)
+                    )
+                    with routing_span_context as routing_span:
+                        def observe_tool_call() -> None:
+                            if routing_span is not None:
+                                routing_span.attributes["tool_call_observed"] = True
+
+                        def observe_route_decision(will_search: bool) -> None:
+                            if routing_span is not None:
+                                routing_span.attributes.update({
+                                    "route_decision_observed": True,
+                                    "tool_call_observed": will_search,
+                                })
+
+                        def perform_search(
+                            query: str,
+                            source_prefix: str,
+                            include_domains: list[str] | None = None,
+                        ):
+                            search_key = (
+                                query,
+                                source_prefix,
+                                tuple(include_domains or []),
+                            )
+                            if search_key in search_cache:
+                                return search_cache[search_key]
+                            if self.telemetry:
+                                self.telemetry.set_web_search_performed(True)
+                                search_context = self.telemetry.span(
+                                    "web_search",
+                                    {
+                                        "provider": self.settings.web_search_provider,
+                                        "success": False,
+                                    },
+                                )
+                            else:
+                                search_context = nullcontext(None)
+                            with search_context as search_span:
+                                results = self.web_search.search(
+                                    query,
+                                    source_prefix,
+                                    include_domains or [],
+                                )
+                                if search_span is not None:
+                                    search_span.attributes.update({
+                                        "success": True,
+                                        "result_count": len(results),
+                                    })
+                                search_cache[search_key] = results
+                                return results
+
+                        def generate_agentic(provider) -> GenerationResult:
+                            return provider.generate_agentic(
+                                question,
+                                fetched,
+                                perform_search,
+                                self.settings.web_search_max_tool_calls,
+                                post_search_span=(
+                                    (
+                                        lambda: self.telemetry.span(
+                                            "post_search_generation"
+                                        )
+                                    )
+                                    if self.telemetry
+                                    else None
+                                ),
+                                on_tool_call=observe_tool_call,
+                                on_route_decision=observe_route_decision,
+                            )
+
+                        try:
+                            generated = generate_agentic(active_generator)
+                        except GenerationRateLimitError:
+                            if (
+                                active_generator is not self.generator
+                                or self.fallback_generator is None
+                            ):
+                                raise
+                            if routing_span is not None:
+                                routing_span.attributes.update({
+                                    "provider": "groq",
+                                    "fallback_reason": "gemini_rate_limit",
+                                })
+                            fallback_span = (
+                                self.telemetry.span(
+                                    "llm_fallback",
+                                    {
+                                        "from_provider": "gemini",
+                                        "to_provider": "groq",
+                                        "reason": "rate_limit",
+                                    },
+                                )
+                                if self.telemetry
+                                else nullcontext()
+                            )
+                            with fallback_span:
+                                generated = generate_agentic(self.fallback_generator)
+                        if routing_span is not None:
+                            routing_span.attributes["tool_call_observed"] = (
+                                generated.web_search_tool_called
+                            )
+            except GenerationRateLimitError as exc:
+                raise ServiceError(429, "LLM rate limit exceeded") from exc
+            except WebSearchRateLimitError as exc:
+                raise ServiceError(429, "Web search provider rate limit exceeded") from exc
+            except WebSearchAuthenticationError as exc:
+                raise ServiceError(503, "Web search provider credentials were rejected") from exc
+            except WebSearchError as exc:
+                raise ServiceError(503, "Web search provider is unavailable") from exc
+            except Exception as exc:
+                root_error = exc
+                while root_error.__cause__ is not None:
+                    root_error = root_error.__cause__
+                error_traceback = root_error.__traceback__
+                while error_traceback is not None and error_traceback.tb_next is not None:
+                    error_traceback = error_traceback.tb_next
+                error_location = (
+                    f"{Path(error_traceback.tb_frame.f_code.co_filename).name}:"
+                    f"{error_traceback.tb_lineno}"
+                    if error_traceback is not None
+                    else "unknown"
+                )
+                logger.warning(
+                    "answer generation failed stage=%s error_type=%s location=%s",
+                    generation_stage,
+                    type(root_error).__name__,
+                    error_location,
+                )
+                raise ServiceError(503, "Answer generation is unavailable") from exc
+        else:
             generation_span = (
                 self.telemetry.span(
                     "llm_call" if self.generator.api_key else "extractive_generation",
@@ -246,12 +513,43 @@ class RAGService:
                 if self.telemetry
                 else nullcontext()
             )
-            with generation_span:
-                generated: GenerationResult = self.generator.generate(question, eligible)
-        except GenerationRateLimitError as exc:
-            raise ServiceError(429, "LLM rate limit exceeded") from exc
-        except Exception as exc:
-            raise ServiceError(503, "Answer generation is unavailable") from exc
+            try:
+                with generation_span:
+                    generated = self.generator.generate(question, eligible)
+            except GenerationRateLimitError as exc:
+                if self.fallback_generator is None:
+                    raise ServiceError(429, "LLM rate limit exceeded") from exc
+                fallback_span = (
+                    self.telemetry.span(
+                        "llm_fallback",
+                        {
+                            "from_provider": "gemini",
+                            "to_provider": "groq",
+                            "reason": "rate_limit",
+                        },
+                    )
+                    if self.telemetry
+                    else nullcontext()
+                )
+                try:
+                    with fallback_span:
+                        generated = self.fallback_generator.generate(
+                            question,
+                            eligible,
+                        )
+                except GenerationRateLimitError as fallback_exc:
+                    raise ServiceError(
+                        429,
+                        "Gemini and Groq generation providers are rate-limited",
+                    ) from fallback_exc
+                except Exception as fallback_exc:
+                    raise ServiceError(
+                        503,
+                        "Groq fallback generation is unavailable",
+                    ) from fallback_exc
+            except Exception as exc:
+                raise ServiceError(503, "Answer generation is unavailable") from exc
+
         if self.telemetry:
             self.telemetry.set_question_metrics(
                 input_tokens=generated.input_tokens,
@@ -262,23 +560,42 @@ class RAGService:
                 retrieved_chunks=len(fetched),
             )
 
-        retrieved_by_id = {chunk["chunk_id"]: chunk for chunk in eligible}
+            self.telemetry.set_answer_metrics(
+                answer_source="none" if not generated.answerable else None,
+                refusal=not generated.answerable,
+                web_search_performed=generated.web_search_performed,
+            )
+
+        generation_chunks = fetched if agentic_enabled else eligible
+        retrieved_by_id = {chunk["chunk_id"]: chunk for chunk in generation_chunks}
         if any(chunk_id not in retrieved_by_id for chunk_id in generated.cited_chunk_ids):
             raise ServiceError(503, "Answer generation returned invalid citations")
         if not generated.answerable:
             return self._response(
-                REFUSAL_TEXT,
+                AGENTIC_REFUSAL_TEXT if agentic_enabled else REFUSAL_TEXT,
                 [],
                 fetched,
                 generated.model,
                 True,
                 False,
+                answer_source="none",
+                web_search_performed=generated.web_search_performed,
             )
 
         cited_ids = list(dict.fromkeys(generated.cited_chunk_ids))
-        if not cited_ids:
+        if not cited_ids and not generated.cited_web_source_ids:
             raise ServiceError(503, "Answer generation returned no citations")
         cited_chunks = [retrieved_by_id[chunk_id] for chunk_id in cited_ids]
+        sources_by_id = {
+            source.source_id: source
+            for source in generated.web_sources
+        }
+        if any(source_id not in sources_by_id for source_id in generated.cited_web_source_ids):
+            raise ServiceError(503, "Answer generation returned invalid web citations")
+        cited_sources = [
+            sources_by_id[source_id]
+            for source_id in dict.fromkeys(generated.cited_web_source_ids)
+        ]
         sensitive_values = (
             self.settings.gemini_api_key,
             self.settings.cohere_api_key,
@@ -286,27 +603,52 @@ class RAGService:
         )
         if contains_sensitive_output(generated.answer, sensitive_values):
             return self._response(
-                REFUSAL_TEXT,
+                refusal_text,
                 [],
                 fetched,
                 "refusal",
                 True,
                 False,
+                answer_source="none",
+                web_search_performed=generated.web_search_performed,
             )
 
         answer = generated.answer.strip()
-        answer += " " + " ".join(
-            f"[{index}]"
-            for index in range(1, len(cited_chunks) + 1)
-        )
-        if not is_grounded(answer, cited_chunks):
+        markers = [
+            *(f"[{index}]" for index in range(1, len(cited_chunks) + 1)),
+            *(f"[web:{source.source_id}]" for source in cited_sources),
+        ]
+        answer += " " + " ".join(markers)
+        trusted_sources = [
+            {
+                "source_id": source.source_id,
+                "snippet": source.snippet,
+            }
+            for source in cited_sources
+        ]
+        if not is_grounded(answer, cited_chunks, trusted_sources):
             return self._response(
-                REFUSAL_TEXT,
+                refusal_text,
                 [],
                 fetched,
                 "refusal",
                 True,
                 False,
+                answer_source="none",
+                web_search_performed=generated.web_search_performed,
+            )
+        answer_source = (
+            "mixed"
+            if cited_chunks and cited_sources
+            else "documents"
+            if cited_chunks
+            else "web"
+        )
+        if self.telemetry:
+            self.telemetry.set_answer_metrics(
+                answer_source=answer_source,
+                refusal=False,
+                web_search_performed=generated.web_search_performed,
             )
         return self._response(
             answer,
@@ -315,7 +657,24 @@ class RAGService:
             generated.model,
             False,
             True,
+            answer_source=answer_source,
+            web_search_performed=generated.web_search_performed,
+            web_sources=cited_sources,
         )
+
+    def _record_no_search_route(self, provider: str, trigger: str) -> None:
+        if self.telemetry is None:
+            return
+        with self.telemetry.span(
+            "agent_routing",
+            {
+                "provider": provider,
+                "trigger": trigger,
+                "route_decision_observed": True,
+                "tool_call_observed": False,
+            },
+        ):
+            pass
 
     @staticmethod
     def _response(
@@ -325,6 +684,10 @@ class RAGService:
         model: str,
         refusal: bool,
         grounded: bool,
+        *,
+        answer_source: str = "none",
+        web_search_performed: bool = False,
+        web_sources: list[WebSearchResult] | None = None,
     ) -> QuestionResponse:
         def citation(chunk: dict, rank: int) -> Citation:
             return Citation(
@@ -352,4 +715,16 @@ class RAGService:
             grounded=grounded,
             refusal=refusal,
             model=model,
+            answer_source=answer_source,
+            web_search_performed=web_search_performed,
+            web_sources=[
+                {
+                    "source_id": source.source_id,
+                    "title": source.title,
+                    "url": source.url,
+                    "snippet": source.snippet,
+                    "published_date": source.published_date,
+                }
+                for source in web_sources or []
+            ],
         )
