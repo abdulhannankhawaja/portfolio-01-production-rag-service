@@ -2,6 +2,7 @@ from app.generation import Generator
 from eval.run_evaluation import answer_metrics, load_and_validate_cases, retrieval_metrics
 from eval.run_agentic_evaluation import (
     _p95,
+    _routing_metrics,
     load_and_validate_cases as load_agentic_cases,
 )
 
@@ -25,6 +26,27 @@ def test_agentic_extension_has_valid_evidence_and_expected_routing_counts():
 def test_agentic_p95_is_omitted_until_twenty_observations_exist():
     assert _p95([1.0] * 19) is None
     assert _p95([1.0] * 20) == 1.0
+
+
+def test_agentic_routing_metrics_exclude_unobserved_provider_failures():
+    metrics = _routing_metrics(
+        [
+            {"expected_search": True, "actual_search": True},
+            {"expected_search": False, "actual_search": False},
+            {"expected_search": True, "actual_search": None},
+        ],
+        dataset_size=3,
+    )
+
+    assert metrics["accuracy"] == 1.0
+    assert metrics["observed_decisions"] == 2
+    assert metrics["unobserved_decisions"] == 1
+    assert metrics["confusion_matrix"] == {
+        "true_positive_search": 1,
+        "true_negative_no_search": 1,
+        "false_positive_search": 0,
+        "false_negative_missed_search": 0,
+    }
 
 
 def test_page_recall_counts_relevant_pages_not_question_hits():

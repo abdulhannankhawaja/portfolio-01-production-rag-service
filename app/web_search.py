@@ -1,5 +1,8 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import math
+import re
 import time
 from urllib.parse import urlsplit, urlunsplit
 
@@ -98,12 +101,32 @@ class TavilySearch:
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
 
-    def search(self, query: str, source_prefix: str = "search-1") -> list[WebSearchResult]:
+    def search(
+        self,
+        query: str,
+        source_prefix: str = "search-1",
+        include_domains: list[str] | None = None,
+    ) -> list[WebSearchResult]:
         if not isinstance(query, str) or not query.strip():
             raise WebSearchRequestError("Web search query must not be empty")
         query = query.strip()
         if len(query) > MAX_QUERY_CHARS:
             raise WebSearchRequestError("Web search query is too long")
+        if include_domains is None:
+            include_domains = []
+        if (
+            not isinstance(include_domains, list)
+            or len(include_domains) > 3
+            or any(
+                not isinstance(domain, str)
+                or not re.fullmatch(
+                    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",
+                    domain,
+                )
+                for domain in include_domains
+            )
+        ):
+            raise WebSearchRequestError("Web search domains are invalid")
 
         payload = {
             "query": query,
@@ -113,6 +136,8 @@ class TavilySearch:
             "include_raw_content": False,
             "include_published_date": True,
         }
+        if include_domains:
+            payload["include_domains"] = include_domains
         response = self._request(payload)
         try:
             body = response.json()
@@ -149,6 +174,13 @@ class TavilySearch:
             ):
                 raise WebSearchResponseError("Search provider returned an invalid result")
             url, normalized_url = _validated_url(item.get("url"))
+            if include_domains:
+                hostname = urlsplit(normalized_url).hostname
+                if hostname is None or not any(
+                    hostname == domain or hostname.endswith("." + domain)
+                    for domain in include_domains
+                ):
+                    continue
             if normalized_url in seen_urls:
                 continue
             seen_urls.add(normalized_url)
@@ -178,12 +210,12 @@ class TavilySearch:
                 )
             except httpx.TimeoutException as exc:
                 if attempt < self.max_retries:
-                    time.sleep(0.25 * (2**attempt))
+                    time.sleep(1.0 * (2**attempt))
                     continue
                 raise WebSearchUnavailableError("Web search provider timed out") from exc
             except httpx.HTTPError as exc:
                 if attempt < self.max_retries:
-                    time.sleep(0.25 * (2**attempt))
+                    time.sleep(1.0 * (2**attempt))
                     continue
                 raise WebSearchUnavailableError("Web search provider is unavailable") from exc
 
@@ -193,12 +225,17 @@ class TavilySearch:
                 )
             if response.status_code == 429:
                 if attempt < self.max_retries:
-                    time.sleep(0.25 * (2**attempt))
-                    continue
+                    delay = max(
+                        1.0 * (2**attempt),
+                        self._retry_after_seconds(response) or 0.0,
+                    )
+                    if delay <= 30:
+                        time.sleep(delay)
+                        continue
                 raise WebSearchRateLimitError("Web search provider rate limit exceeded")
             if response.status_code >= 500:
                 if attempt < self.max_retries:
-                    time.sleep(0.25 * (2**attempt))
+                    time.sleep(1.0 * (2**attempt))
                     continue
                 raise WebSearchUnavailableError("Web search provider is unavailable")
             if response.status_code >= 400:
@@ -207,3 +244,22 @@ class TavilySearch:
                 )
             return response
         raise WebSearchUnavailableError("Web search provider is unavailable")
+
+    @staticmethod
+    def _retry_after_seconds(response: httpx.Response) -> float | None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after is None:
+            return None
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                return max(
+                    0.0,
+                    (retry_at - datetime.now(timezone.utc)).total_seconds(),
+                )
+            except (TypeError, ValueError, OverflowError):
+                return None

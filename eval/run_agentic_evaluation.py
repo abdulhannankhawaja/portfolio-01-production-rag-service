@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from app.config import Settings  # noqa: E402
 from app.generation import Generator  # noqa: E402
+from app.groq_generation import GroqGenerator  # noqa: E402
 from app.ingestion import clean_text  # noqa: E402
 from app.observability import Observability  # noqa: E402
 from app.services import RAGService, ServiceError  # noqa: E402
@@ -194,6 +195,43 @@ def _p95(values: list[float]) -> float | None:
     return round(sorted(values)[math.ceil(0.95 * len(values)) - 1], 2)
 
 
+def _routing_metrics(cases_results: list[dict], dataset_size: int) -> dict:
+    observed = [
+        item for item in cases_results if item["actual_search"] is not None
+    ]
+    tp = sum(
+        item["expected_search"] and item["actual_search"] is True
+        for item in observed
+    )
+    tn = sum(
+        not item["expected_search"] and item["actual_search"] is False
+        for item in observed
+    )
+    fp = sum(
+        not item["expected_search"] and item["actual_search"] is True
+        for item in observed
+    )
+    fn = sum(
+        item["expected_search"] and item["actual_search"] is False
+        for item in observed
+    )
+    return {
+        "accuracy": (tp + tn) / len(observed) if observed else None,
+        "observed_decisions": len(observed),
+        "unobserved_decisions": dataset_size - len(observed),
+        "correct_searches": tp,
+        "correct_no_searches": tn,
+        "false_web_searches": fp,
+        "missed_web_searches": fn,
+        "confusion_matrix": {
+            "true_positive_search": tp,
+            "true_negative_no_search": tn,
+            "false_positive_search": fp,
+            "false_negative_missed_search": fn,
+        },
+    }
+
+
 def _source_domain_matches(source, case: dict) -> bool:
     try:
         hostname = _validate_http_url(source.url)
@@ -288,6 +326,16 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
         input_cost_per_million=settings.gemini_input_cost_per_million,
         output_cost_per_million=settings.gemini_output_cost_per_million,
     )
+    fallback_generator = (
+        GroqGenerator(
+            settings.groq_api_key,
+            settings.groq_model,
+            temperature=settings.llm_temperature,
+            timeout_seconds=settings.llm_timeout_seconds,
+        )
+        if settings.groq_api_key
+        else None
+    )
     cases_results = []
     all_search_latencies = []
     all_post_latencies = []
@@ -317,6 +365,7 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
             evaluation_settings,
             telemetry,
             web_search=web_search,
+            fallback_generator=fallback_generator,
         )
         owner_id = "agentic-evaluation"
         for filename in sorted({item["document"] for case in cases for item in case["expected_document_pages"]}):
@@ -339,7 +388,11 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
             try:
                 response = service.ask(case["question"], None, owner_id)
             except ServiceError as exc:
-                error = {"status_code": exc.status_code, "category": "service_error"}
+                error = {
+                    "status_code": exc.status_code,
+                    "category": "service_error",
+                    "detail": exc.detail,
+                }
             finally:
                 elapsed_ms = (time.perf_counter() - started) * 1000
                 telemetry.finish_trace(
@@ -354,9 +407,15 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
                 (span for span in trace.spans if span["name"] == "agent_routing"),
                 None,
             )
-            actual_search = bool(
-                routing_span
-                and routing_span["attributes"].get("tool_call_observed")
+            route_attributes = routing_span["attributes"] if routing_span else {}
+            route_decision_observed = route_attributes.get(
+                "route_decision_observed",
+                "tool_call_observed" in route_attributes,
+            )
+            actual_search = (
+                bool(route_attributes.get("tool_call_observed"))
+                if route_decision_observed
+                else None
             )
             search_spans = [
                 span for span in trace.spans if span["name"] == "web_search"
@@ -369,13 +428,17 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
             post_latencies = [span["duration_ms"] for span in post_spans]
             all_search_latencies.extend(search_latencies)
             all_post_latencies.extend(post_latencies)
-            if actual_search:
+            if actual_search is True:
                 web_latencies.append(elapsed_ms)
-            else:
+            elif actual_search is False:
                 document_latencies.append(elapsed_ms)
 
             quality = _case_quality(case, response) if response is not None else None
-            route_correct = actual_search == case["expected_search"]
+            route_correct = (
+                actual_search == case["expected_search"]
+                if actual_search is not None
+                else None
+            )
             answerable_correct = (
                 response is not None
                 and (not response.refusal) == case["expected_answerable"]
@@ -389,10 +452,12 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
                 and not response.web_sources
             )
             failures = []
-            if not route_correct:
+            if route_correct is False:
                 failures.append(
                     "Model tool-call decision disagreed with the expected routing label."
                 )
+            elif route_correct is None:
+                failures.append("No routing decision was observed.")
             if not answerable_correct:
                 failures.append(
                     "Final answerability/refusal disagreed with the expected label."
@@ -408,6 +473,7 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
                 "id": case["id"],
                 "category": case["category"],
                 "expected_search": case["expected_search"],
+                "route_decision_observed": route_decision_observed,
                 "actual_search": actual_search,
                 "web_search_performed": trace.web_search_performed,
                 "routing_correct": route_correct,
@@ -439,10 +505,12 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
                 "error": error,
                 "failures": failures,
                 "likely_cause": (
-                    "No web_search function call was observed from the model."
-                    if case["expected_search"] and not actual_search
+                    error["detail"]
+                    if error
+                    else "No web_search function call was observed from the model."
+                    if case["expected_search"] and actual_search is False
                     else "The model called web_search despite sufficient labeled document evidence."
-                    if not case["expected_search"] and actual_search
+                    if not case["expected_search"] and actual_search is True
                     else None
                 ),
                 "retrieved_context": (
@@ -459,10 +527,6 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
                 ),
             })
 
-    tp = sum(item["expected_search"] and item["actual_search"] for item in cases_results)
-    tn = sum(not item["expected_search"] and not item["actual_search"] for item in cases_results)
-    fp = sum(not item["expected_search"] and item["actual_search"] for item in cases_results)
-    fn = sum(item["expected_search"] and not item["actual_search"] for item in cases_results)
     docs_cases = [item for item in cases_results if item["category"] == "documents"]
     web_cases = [item for item in cases_results if item["category"] == "web"]
     unsupported_cases = [item for item in cases_results if item["category"] == "unsupported"]
@@ -470,34 +534,23 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
         "status": "completed",
         "run_date": date.today().isoformat(),
         "model": settings.gemini_model,
+        "fallback_model": settings.groq_model if settings.groq_api_key else None,
         "web_search_provider": settings.web_search_provider,
         "dataset_cases": len(cases),
-        "routing": {
-            "accuracy": (tp + tn) / len(cases),
-            "correct_searches": tp,
-            "correct_no_searches": tn,
-            "false_web_searches": fp,
-            "missed_web_searches": fn,
-            "confusion_matrix": {
-                "true_positive_search": tp,
-                "true_negative_no_search": tn,
-                "false_positive_search": fp,
-                "false_negative_missed_search": fn,
-            },
-        },
+        "routing": _routing_metrics(cases_results, len(cases)),
         "outcomes": {
             "correct_document_only_responses": sum(
-                item["routing_correct"]
-                and item["answerable_correct"]
-                and item["quality"]
+                item["routing_correct"] is True
+                and item["answerable_correct"] is True
+                and item["quality"] is not None
                 and item["quality"]["expected_key_facts_covered"]
                 and item["quality"]["document_page_citation_valid"]
                 for item in docs_cases
             ),
             "correct_web_assisted_responses": sum(
-                item["routing_correct"]
-                and item["answerable_correct"]
-                and item["quality"]
+                item["routing_correct"] is True
+                and item["answerable_correct"] is True
+                and item["quality"] is not None
                 and item["quality"]["expected_key_facts_covered"]
                 and item["quality"]["web_citation_domain_valid"]
                 for item in web_cases
@@ -513,14 +566,21 @@ def run_live_evaluation(cases: list[dict], settings: Settings) -> dict:
                 and item["quality"]["key_fact_coverage"] is not None
             ]),
         },
-        "web_citation_domain_match_rate": (
-            sum(
-                item["quality"]["web_citation_domain_valid"]
-                for item in web_cases
-                if item["quality"] is not None
-            )
-            / len(web_cases)
-        ),
+        "web_citation_domain_match": {
+            "rate": (
+                sum(
+                    item["quality"]["web_citation_domain_valid"]
+                    for item in web_cases
+                    if item["quality"] is not None
+                )
+                / sum(item["quality"] is not None for item in web_cases)
+                if any(item["quality"] is not None for item in web_cases)
+                else None
+            ),
+            "observations": sum(
+                item["quality"] is not None for item in web_cases
+            ),
+        },
         "latency_ms": {
             "web_search_tool": {
                 "mean": _mean(all_search_latencies),
@@ -586,20 +646,36 @@ def render_agentic_section(results: dict) -> str:
             "",
             f"Reason: {results['reason']}",
             "",
-            "Set `WEB_SEARCH_ENABLED=true`, `GEMINI_API_KEY`, and `TAVILY_API_KEY`, "
-            "then run `.venv/bin/python eval/run_agentic_evaluation.py`. The structured "
+            "Set `WEB_SEARCH_ENABLED=true`, `GEMINI_API_KEY`, and `TAVILY_API_KEY`; "
+            "optionally set `GROQ_API_KEY` for quota fallback. Then run "
+            "`.venv/bin/python eval/run_agentic_evaluation.py`. The structured "
             "not-run record is saved to `eval/results/agentic_latest.json`.",
         ])
     else:
         routing = results["routing"]
         outcomes = results["outcomes"]
         latency = results["latency_ms"]
+        route_accuracy = (
+            f"{routing['accuracy']:.3f}"
+            if routing["accuracy"] is not None
+            else "not available"
+        )
+        web_citation = results["web_citation_domain_match"]
+        web_citation_rate = (
+            f"{web_citation['rate']:.3f}"
+            if web_citation["rate"] is not None
+            else "not available"
+        )
         lines.extend([
             f"Run date: {results['run_date']}; model: `{results['model']}`; "
+            f"Groq fallback: "
+            f"`{results.get('fallback_model') or 'not configured'}`; "
             f"search provider: `{results['web_search_provider']}`.",
             "",
-            f"- **Routing accuracy:** {routing['accuracy']:.3f} "
-            f"({routing['correct_searches'] + routing['correct_no_searches']}/12).",
+            f"- **Routing accuracy:** {route_accuracy} "
+            f"({routing['correct_searches'] + routing['correct_no_searches']} "
+            f"correct out of {routing['observed_decisions']} observed decisions; "
+            f"{routing['unobserved_decisions']} unobserved).",
             f"- **Correct search decisions / no-search decisions:** "
             f"{routing['correct_searches']} / {routing['correct_no_searches']}.",
             f"- **False searches / missed searches:** "
@@ -611,8 +687,8 @@ def render_agentic_section(results: dict) -> str:
             f"{outcomes['answerable_key_fact_coverage']}.",
             f"- **Correct refusals for unsupported cases:** "
             f"{outcomes['correct_final_refusals']}/{outcomes['unsupported_case_count']}.",
-            f"- **Web citation domain match:** "
-            f"{results['web_citation_domain_match_rate']:.3f}.",
+            f"- **Web citation domain match:** {web_citation_rate} "
+            f"({web_citation['observations']} evaluated web responses).",
             "",
             "| Routing confusion | Count |",
             "|---|---:|",
@@ -621,13 +697,17 @@ def render_agentic_section(results: dict) -> str:
             f"| False web search | {routing['confusion_matrix']['false_positive_search']} |",
             f"| Missed web search | {routing['confusion_matrix']['false_negative_missed_search']} |",
             "",
+            "Routing accuracy excludes cases where no model routing decision was "
+            "observed (for example, provider errors before the decision). Those "
+            "cases remain listed in the failure table.",
+            "",
             f"- **Measured Tavily request latency:** mean "
             f"{latency['web_search_tool']['mean']} ms, median "
             f"{latency['web_search_tool']['median']} ms, p95 "
             f"{latency['web_search_tool']['p95']} ms "
             f"({latency['web_search_tool']['observations']} observations; p95 is "
             "only reported with at least 20 observations).",
-            f"- **Measured post-search Gemini continuation:** mean "
+            f"- **Measured post-search model continuation:** mean "
             f"{latency['post_search_generation']['mean']} ms across "
             f"{latency['post_search_generation']['observations']} spans.",
             f"- **Observed end-to-end mean:** documents "
@@ -661,7 +741,9 @@ def render_agentic_section(results: dict) -> str:
         "`.venv/bin/python eval/run_evaluation.py`. Run the live agentic suite with "
         "`.venv/bin/python eval/run_agentic_evaluation.py` after configuring the "
         "environment variables above. Search queries are sent to Tavily; returned "
-        "search snippets and the NIST corpus context are sent to Gemini for synthesis. "
+        "search snippets and the NIST corpus context are sent to Gemini; if Gemini "
+        "is rate-limited and `GROQ_API_KEY` is configured, the same request is sent "
+        "to Groq for synthesis. "
         "This 12-case set is small, and phrase-coverage/citation checks do not prove "
         "semantic correctness or faithfulness.",
         "",

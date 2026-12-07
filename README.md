@@ -3,7 +3,7 @@
 A locally runnable retrieval-augmented question-answering (RAG) app. Create an
 account, upload documents, and ask questions that are answered from retrieved
 passages with source citations. The API and browser UI run locally by default;
-Gemini and Cohere are optional integrations.
+Gemini, Groq fallback, and Cohere are optional integrations.
 
 > **Scope:** This is a portfolio/demo application, not a hardened public
 > production deployment. See [Security and limitations](#security-and-limitations)
@@ -41,7 +41,8 @@ The service follows a retrieval-first workflow:
    used to find the most similar chunks belonging to the signed-in user.
 4. **Answer:** The local extractive answerer is used by default. If Gemini is
    configured, it receives the question and retrieved passages as untrusted
-   data and returns a structured answer.
+   data and returns a structured answer. When configured, Groq takes over only
+   after Gemini's bounded retries end in a rate-limit/quota response.
 5. **Validate and cite:** The server verifies that every generated citation
    refers to a passage retrieved for that request, applies output checks, then
    returns the answer, citations, and retrieved passages.
@@ -76,6 +77,8 @@ probability or measure of answer correctness.
 - Uses a deterministic extractive answerer when no Gemini key is configured.
 - Gemini output uses a constrained JSON shape. The server validates cited
   chunk IDs and constructs citation source metadata from stored records.
+- Optionally falls back to Groq on Gemini rate-limit/quota exhaustion; Groq
+  answers follow the same citation, refusal, and response validation path.
 - Returns both answer citations and all retrieved passages, including ranks,
   source locations, text, and similarity scores.
 - Refuses unsupported questions rather than intentionally filling gaps with
@@ -89,9 +92,9 @@ probability or measure of answer correctness.
   provider timeouts/retries, and explicit service errors.
 - Optional local observability records request metrics and RAG-stage traces.
   Prompts and document text are not included in telemetry.
-- Optional Cohere embeddings and Gemini generation. Both may send document or
-  question content to an external provider; review provider terms, privacy,
-  quotas, and pricing before enabling them.
+- Optional Cohere embeddings and Gemini/Groq generation. These providers may
+  receive document or question content; review their terms, privacy, quotas,
+  and pricing before enabling them.
 
 ## Project structure
 
@@ -100,6 +103,7 @@ app/
   auth.py             Password hashing, user storage, JWT helpers
   config.py           Environment-backed application settings
   generation.py       Local answerer and optional Gemini integration
+  groq_generation.py  Optional Groq generation fallback
   guardrails.py       Question checks, grounding, and output-secret checks
   ingestion.py        File validation, text extraction, and chunking
   main.py             FastAPI setup, middleware, and HTTP routes
@@ -218,15 +222,20 @@ longer while the model is downloaded and initialized.
 
 ## Agentic public web search
 
-Web search is opt-in and disabled by default. When enabled, the existing
-Gemini-backed generator receives the user's question and retrieved document
-passages with `web_search` registered in Gemini's automatic function-calling
-mode. Gemini—not a similarity cutoff, keyword rule, or Python classifier—decides
-whether those passages contain enough evidence. If Gemini calls the function,
-the service searches Tavily, returns bounded search snippets to Gemini as
-untrusted evidence, and asks Gemini for a final structured answer. Local
-extractive generation cannot perform tool calling and is not used as a fallback
-when this feature is enabled.
+Web search is opt-in and disabled by default. When enabled, the Gemini-backed
+generator receives the user's question and retrieved document passages with
+`web_search` registered in Gemini's automatic function-calling mode. Gemini—not
+a similarity cutoff, keyword rule, or Python classifier—decides whether those
+passages contain enough evidence. If Gemini calls the function, the service
+searches Tavily, returns bounded search snippets to Gemini as untrusted
+evidence, and asks Gemini for a final structured answer. If Gemini reaches its
+rate limit and `GROQ_API_KEY` is configured, Groq can continue the same
+document/web-search task. Local extractive generation cannot perform tool
+calling and is not used as a fallback when this feature is enabled.
+The model supplies official-domain filters for named institutions and
+standards. The server validates the proposal, ignores unrelated domains, and
+adds known canonical sources for topics such as NIST constants, HTTP standards,
+IANA port registrations, and NASA lunar facts when needed.
 
 To enable it, set these values in `.env` or the deployment environment:
 
@@ -235,12 +244,52 @@ WEB_SEARCH_ENABLED=true
 WEB_SEARCH_PROVIDER=tavily
 GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
+# Optional fallback after Gemini quota/rate-limit exhaustion
+GROQ_API_KEY=...
+GROQ_MODEL=openai/gpt-oss-20b
 TAVILY_API_KEY=...
 WEB_SEARCH_MAX_RESULTS=5
 WEB_SEARCH_TIMEOUT_SECONDS=10
 WEB_SEARCH_MAX_RETRIES=1
 WEB_SEARCH_MAX_TOOL_CALLS=2
 ```
+
+### Set up provider API keys locally
+
+1. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey).
+   Sign in, choose or create a project if prompted, then create a key.
+2. Create a Tavily account at [Tavily](https://tavily.com/) and copy the API key
+   from its dashboard. Optionally create a Groq API key at
+   [Groq Console](https://console.groq.com/keys) if you want Gemini
+   quota/rate-limit fallback.
+3. In the repository root, copy `.env.example` to `.env` if you have not already.
+   Edit `.env` locally and set `GEMINI_API_KEY`, `TAVILY_API_KEY`, and
+   `WEB_SEARCH_ENABLED=true`. For fallback, also set `GROQ_API_KEY`; the
+   configured `GROQ_MODEL` defaults to `openai/gpt-oss-20b`. Do not put keys in
+   frontend files, source code, screenshots, or chat messages. Keep key entries
+   empty in `.env.example`; it is a committed template. The repository ignores
+   `.env`.
+4. Restart the API so it loads the new settings. Confirm it starts, then run
+   `python eval/run_agentic_evaluation.py` to exercise the live Gemini/Tavily
+   path and configured Groq fallback. This makes external provider requests
+   and may use your quota or incur charges. The evaluation records outcomes,
+   not the keys.
+5. If you need help diagnosing a failure, share the error text with all keys
+   and authorization headers removed. If a key is accidentally exposed, revoke
+   it in the provider dashboard and create a replacement.
+
+To enable automatic Gemini quota/rate-limit failover, set `GROQ_API_KEY` and
+optionally `GROQ_MODEL` in `.env` or the deployment environment. Groq is used
+only after Gemini's configured retries end in a rate-limit/quota response; it
+supports both document answers and agentic web-search answers. Other Gemini
+errors are not silently rerouted. The default Groq model is
+`openai/gpt-oss-20b`; verify current model availability and account limits with
+Groq before deployment.
+
+The default model is `gemini-2.5-flash`, which supports both function
+calling and structured output. If your account cannot use the default model,
+choose an available function-calling model in Google AI Studio and set it with
+`GEMINI_MODEL`.
 
 The service fails startup configuration validation if web search is enabled
 without both API keys. The provider is currently fixed to Tavily; unsupported
@@ -256,15 +305,21 @@ source metadata from Tavily results and validates model-cited source IDs.
 ### External data and privacy
 
 When the agent chooses web search, only its concise query (derived from the
-user's question, not uploaded passages) is sent to Tavily. The server restricts
-query terms to terms present in the user's question and falls back to that
-question when the model proposes no safe terms. Tavily's returned
-result snippets and the retrieved document evidence are sent to Gemini for
-synthesis. Review both providers' current privacy terms, retention, quotas,
+user's question, not uploaded passages) and any validated official-domain
+filters are sent to Tavily. The server restricts query terms to terms present
+in the user's question and falls back to that question when the model proposes
+no safe terms. Domain filters are limited to organization names or recognized
+official-source topics in the question. Tavily's returned result snippets and
+the retrieved document evidence are sent to Gemini for synthesis, or to Groq
+when rate-limit fallback is active. Review each provider's current privacy
+terms, retention, quotas,
 pricing, and organizational approval before enabling the feature for sensitive
 work. Search queries, document passages, API keys, and web content are not
 stored in local telemetry. Search results are treated as untrusted data and are
-never added to the user's vector store.
+never added to the user's vector store. Transient provider failures use bounded
+retries and respect `Retry-After` up to a 30-second wait. If Gemini remains
+rate-limited after retries, Groq is used when configured; without Groq, the
+service returns an explicit rate-limit error.
 
 ### Test and evaluate
 
@@ -377,7 +432,16 @@ No Gemini or Cohere API key is required. With the defaults
 embeddings and its built-in extractive answerer. The first indexing request
 downloads the embedding model and may take longer. Add `GEMINI_API_KEY` only
 if you want Gemini-generated answers; provider use may incur cost and sends
-question/retrieved passage content to that provider.
+question/retrieved passage content to Gemini. If `GROQ_API_KEY` is configured,
+the same content is sent to Groq only when Gemini is rate-limited.
+
+To enable agentic public-web search on Render, add `WEB_SEARCH_ENABLED=true`,
+`WEB_SEARCH_PROVIDER=tavily`, `GEMINI_MODEL=gemini-2.5-flash`,
+`GEMINI_API_KEY`, and `TAVILY_API_KEY` in the Render environment settings.
+Optionally add `GROQ_API_KEY` to enable Gemini quota/rate-limit fallback for
+document answers and agentic search.
+Enter API keys directly as secret environment values; never commit them or add
+them to `.env.example`. The service must be redeployed after changing settings.
 
 Other environment variables are optional; defaults are listed in
 [Configuration](#configuration) and [.env.example](./.env.example). Do not set
@@ -436,6 +500,15 @@ Settings are read from `.env`; defaults are defined in
 | `COHERE_EMBEDDING_MODEL` | `embed-multilingual-light-v3.0` | Cohere embedding model |
 | `GEMINI_API_KEY` | unset | Enables Gemini; otherwise local extraction is used |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini generation model |
+| `GROQ_API_KEY` | unset | Optional generation fallback after Gemini quota/rate limiting |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Groq fallback generation model |
+| `WEB_SEARCH_ENABLED` | `false` | Enables Gemini-selected (Groq on fallback) Tavily web search |
+| `WEB_SEARCH_PROVIDER` | `tavily` | Supported search provider |
+| `TAVILY_API_KEY` | unset | Required when web search is enabled |
+| `WEB_SEARCH_MAX_RESULTS` | `5` | Maximum Tavily results per query |
+| `WEB_SEARCH_TIMEOUT_SECONDS` | `10` | Tavily request timeout |
+| `WEB_SEARCH_MAX_RETRIES` | `1` | Tavily transient-error retry count |
+| `WEB_SEARCH_MAX_TOOL_CALLS` | `2` | Maximum searches requested per answer |
 | `JWT_SECRET_KEY` | random per process | Stable private secret for login tokens |
 | `JWT_ACCESS_TOKEN_MINUTES` | `60` | JWT lifetime; maximum is 24 hours |
 | `MAX_UPLOAD_MB` | `25` | Maximum upload size |

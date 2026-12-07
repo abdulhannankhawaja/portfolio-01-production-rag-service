@@ -22,6 +22,11 @@ client = TestClient(app)
 
 @pytest.fixture(autouse=True)
 def isolate_observability_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", False)
+    monkeypatch.setattr(app_module.settings, "gemini_api_key", None)
+    monkeypatch.setattr(app_module.settings, "tavily_api_key", None)
+    monkeypatch.setattr(app_module.generator, "api_key", None)
+    monkeypatch.setattr(app_module, "fallback_generator", None)
     monkeypatch.setattr(
         app_module,
         "observability",
@@ -673,8 +678,8 @@ def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
     monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
     search_requests = []
     provider = type("FakeSearch", (), {
-        "search": lambda self, query, source_prefix: (
-            search_requests.append((query, source_prefix))
+        "search": lambda self, query, source_prefix, include_domains=None: (
+            search_requests.append((query, source_prefix, include_domains))
             or [WebSearchResult(
                 source_id=f"{source_prefix}-1",
                 title="Public fact",
@@ -692,8 +697,11 @@ def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
         max_tool_calls,
         post_search_span=None,
         on_tool_call=None,
+        on_route_decision=None,
     ):
         assert chunks[0]["text"] == memory_store.query_results[0]["text"]
+        if on_route_decision is not None:
+            on_route_decision(True)
         if on_tool_call is not None:
             on_tool_call()
         source = web_search("public fact", "search-1")[0]
@@ -716,7 +724,7 @@ def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
 
     assert response.status_code == 200
     result = response.json()
-    assert search_requests == [("public fact", "search-1")]
+    assert search_requests == [("public fact", "search-1", [])]
     assert result["answer_source"] == "web"
     assert result["web_search_performed"] is True
     assert result["citations"] == []
@@ -729,6 +737,7 @@ def test_agentic_mode_still_lets_gemini_search_when_similarity_is_high(
     assert trace["answer_source"] == "web"
     assert trace["web_search_performed"] is True
     assert spans["agent_routing"]["attributes"]["tool_call_observed"] is True
+    assert spans["agent_routing"]["attributes"]["route_decision_observed"] is True
     assert spans["web_search"]["attributes"]["success"] is True
     assert spans["web_search"]["attributes"]["result_count"] == 1
     assert "public fact" not in str(trace)
@@ -754,8 +763,11 @@ def test_agentic_empty_retrieval_reaches_model_without_application_router(
         max_tool_calls,
         post_search_span=None,
         on_tool_call=None,
+        on_route_decision=None,
     ):
         calls.append((question, chunks))
+        if on_route_decision is not None:
+            on_route_decision(False)
         return GenerationResult(
             "The available documents and web search results do not contain enough reliable information to answer this question.",
             False,
@@ -939,6 +951,151 @@ def test_ask_reports_generation_unavailable(memory_store, monkeypatch):
 
     assert response.status_code == 503
     assert response.json()["detail"] == "Answer generation is unavailable"
+
+
+def test_gemini_rate_limit_falls_back_to_groq(memory_store, monkeypatch):
+    from app.generation import GenerationRateLimitError
+
+    memory_store.query_results = [{
+        "chunk_id": "doc-1:0",
+        "text": "The passage says the answer is supported.",
+        "document_id": "doc-1",
+        "filename": "guide.pdf",
+        "page": 1,
+        "chunk_index": 0,
+        "score": 0.9,
+    }]
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate",
+        lambda *_: (_ for _ in ()).throw(GenerationRateLimitError("quota exhausted")),
+    )
+    fallback_calls = []
+    monkeypatch.setattr(
+        app_module,
+        "fallback_generator",
+        type("FakeGroq", (), {
+            "generate": lambda self, question, chunks: (
+                fallback_calls.append((question, chunks))
+                or GenerationResult(
+                    "The answer is supported by the passage.",
+                    True,
+                    ["doc-1:0"],
+                    "groq:test-model",
+                )
+            ),
+        })(),
+    )
+
+    response = client.post("/ask", json={"question": "What is supported?"})
+
+    assert response.status_code == 200
+    assert response.json()["model"] == "groq:test-model"
+    assert fallback_calls[0][0] == "What is supported?"
+
+
+def test_gemini_non_rate_limit_failure_does_not_fall_back(memory_store, monkeypatch):
+    memory_store.query_results = [{
+        "chunk_id": "doc-1:0",
+        "text": "A retrieved passage.",
+        "document_id": "doc-1",
+        "filename": "guide.pdf",
+        "page": 1,
+        "chunk_index": 0,
+        "score": 0.9,
+    }]
+    fallback_calls = []
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate",
+        lambda *_: (_ for _ in ()).throw(RuntimeError("invalid request")),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "fallback_generator",
+        type("FakeGroq", (), {
+            "generate": lambda self, *_: fallback_calls.append(True),
+        })(),
+    )
+
+    response = client.post("/ask", json={"question": "What is supported?"})
+
+    assert response.status_code == 503
+    assert fallback_calls == []
+
+
+def test_agentic_groq_fallback_reuses_completed_web_search(
+    memory_store,
+    monkeypatch,
+):
+    from app.generation import GenerationRateLimitError
+
+    monkeypatch.setattr(app_module.settings, "web_search_enabled", True)
+    monkeypatch.setattr(app_module.settings, "web_search_max_tool_calls", 2)
+    monkeypatch.setattr(app_module.generator, "api_key", "test-gemini-key")
+    source = WebSearchResult(
+        source_id="search-1-1",
+        title="Public fact",
+        url="https://example.org/fact",
+        snippet="The public fact is 42.",
+    )
+    searches = []
+    monkeypatch.setattr(
+        app_module,
+        "web_search_client",
+        type("FakeSearch", (), {
+            "search": lambda self, query, source_prefix, include_domains=None: (
+                searches.append((query, source_prefix, include_domains))
+                or [source]
+            ),
+        })(),
+    )
+
+    def gemini_agentic(question, chunks, web_search, max_tool_calls, **kwargs):
+        web_search("public fact", "search-1", [])
+        raise GenerationRateLimitError("quota exhausted")
+
+    def groq_agentic(
+        self,
+        question,
+        chunks,
+        web_search,
+        max_tool_calls,
+        **kwargs,
+    ):
+        cached_sources = web_search("public fact", "search-1", [])
+        return GenerationResult(
+            "The public fact is 42.",
+            True,
+            [],
+            "groq:test-model",
+            cited_web_source_ids=[source.source_id],
+            web_sources=cached_sources,
+            web_search_performed=True,
+            web_search_tool_called=True,
+        )
+
+    monkeypatch.setattr(
+        app_module.generator,
+        "generate_agentic",
+        gemini_agentic,
+    )
+    monkeypatch.setattr(
+        app_module,
+        "fallback_generator",
+        type("FakeGroq", (), {"generate_agentic": groq_agentic})(),
+    )
+
+    response = client.post(
+        "/questions",
+        json={"question": "What is the public fact?"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["model"] == "groq:test-model"
+    assert searches == [("public fact", "search-1", [])]
 
 
 def test_invalid_model_citation_fails_closed(memory_store, monkeypatch):

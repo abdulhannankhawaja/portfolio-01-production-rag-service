@@ -54,6 +54,45 @@ def test_tavily_results_are_normalized_deduplicated_and_bounded(monkeypatch):
     assert calls[0][1]["json"]["max_results"] == 2
 
 
+def test_tavily_receives_validated_domain_filters(monkeypatch):
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["json"])
+        return provider_response([])
+
+    monkeypatch.setattr("app.web_search.httpx.post", post)
+
+    TavilySearch("test-key").search(
+        "NIST speed of light",
+        include_domains=["physics.nist.gov"],
+    )
+
+    assert calls[0]["include_domains"] == ["physics.nist.gov"]
+
+
+def test_tavily_discards_results_outside_requested_domains(monkeypatch):
+    monkeypatch.setattr(
+        "app.web_search.httpx.post",
+        lambda *args, **kwargs: provider_response([
+            result("https://physics.nist.gov/constants"),
+            result("https://nist.gov/constants"),
+            result("https://notnist.gov/constants"),
+            result("https://wikipedia.org/wiki/Speed_of_light"),
+        ]),
+    )
+
+    sources = TavilySearch("test-key").search(
+        "NIST speed of light",
+        include_domains=["nist.gov"],
+    )
+
+    assert [source.url for source in sources] == [
+        "https://physics.nist.gov/constants",
+        "https://nist.gov/constants",
+    ]
+
+
 def test_empty_results_are_a_valid_provider_response(monkeypatch):
     monkeypatch.setattr(
         "app.web_search.httpx.post",
@@ -118,6 +157,30 @@ def test_provider_retries_transient_http_errors(monkeypatch, status_code):
     sources = TavilySearch("test-key", max_retries=1).search("query")
     assert len(attempts) == 2
     assert len(sources) == 1
+
+
+def test_tavily_rate_limit_retry_honors_retry_after(monkeypatch):
+    attempts = []
+    delays = []
+
+    def post(*args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            return httpx.Response(
+                429,
+                json={},
+                headers={"Retry-After": "4"},
+            )
+        return provider_response([result()])
+
+    monkeypatch.setattr("app.web_search.httpx.post", post)
+    monkeypatch.setattr("app.web_search.time.sleep", delays.append)
+
+    sources = TavilySearch("test-key", max_retries=1).search("query")
+
+    assert len(sources) == 1
+    assert len(attempts) == 2
+    assert delays == [4.0]
 
 
 @pytest.mark.parametrize(
@@ -190,3 +253,19 @@ def test_enabled_web_search_requires_gemini_and_tavily_keys():
         tavily_api_key="tavily-test",
     )
     assert configured.web_search_enabled is True
+
+
+def test_groq_fallback_settings_are_optional_and_model_is_configurable():
+    from app.config import Settings
+
+    without_groq = Settings(_env_file=None)
+    with_groq = Settings(
+        _env_file=None,
+        groq_api_key="groq-test",
+        groq_model="openai/gpt-oss-120b",
+    )
+
+    assert without_groq.groq_api_key is None
+    assert without_groq.groq_model == "openai/gpt-oss-20b"
+    assert with_groq.groq_api_key == "groq-test"
+    assert with_groq.groq_model == "openai/gpt-oss-120b"

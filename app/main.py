@@ -20,6 +20,7 @@ from app.auth import (
     decode_access_token,
 )
 from app.generation import Generator
+from app.groq_generation import GroqGenerator
 from app.observability import Observability
 from app.schemas import (
     DocumentOut,
@@ -65,6 +66,16 @@ generator = Generator(
     max_retries=settings.provider_max_retries,
     input_cost_per_million=settings.gemini_input_cost_per_million,
     output_cost_per_million=settings.gemini_output_cost_per_million,
+)
+fallback_generator = (
+    GroqGenerator(
+        settings.groq_api_key,
+        settings.groq_model,
+        temperature=settings.llm_temperature,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+    if settings.groq_api_key
+    else None
 )
 observability = Observability(settings.data_dir / "observability.sqlite3")
 user_store = UserStore(settings.data_dir / "users.sqlite3")
@@ -122,6 +133,7 @@ def service() -> RAGService:
         settings,
         observability,
         web_search=web_search_client,
+        fallback_generator=fallback_generator,
     )
 
 

@@ -1,6 +1,6 @@
 # Evaluation
 
-Run date: 2026-12-06
+Run date: 2026-12-07
 
 Generated with the local E5 embedding model and deterministic extractive generator. It makes no remote API calls.
 
@@ -114,6 +114,7 @@ Results are also saved as `eval/results/latest.json` and `eval/results/latest.cs
 - DOCX ingestion is tested by generated test fixtures, not a user-provided real DOCX corpus.
 - Do not treat key-term coverage or embedding similarity as confidence.
 
+
 ## Agentic Web Search Evaluation
 
 This section reports the **12-case extension** in `eval/agentic_golden.json` separately from the original 25-question retrieval benchmark. Mocked unit tests exercise tool handling but are never counted as live routing metrics.
@@ -128,14 +129,38 @@ This section reports the **12-case extension** in `eval/agentic_golden.json` sep
 
 ### Live agentic run
 
-**Status: not run.** No live routing or latency metrics are claimed.
+Run date: 2026-12-07; model: `gemini-3.5-flash-lite`; Groq fallback: `openai/gpt-oss-20b`; search provider: `tavily`.
 
-Reason: Live agentic evaluation requires the configured providers.
+- **Routing accuracy:** 0.833 (10 correct out of 12 observed decisions; 0 unobserved).
+- **Correct search decisions / no-search decisions:** 5 / 5.
+- **False searches / missed searches:** 0 / 2.
+- **Correct document-only / web-assisted responses:** 2 / 4.
+- **Mean answerable key-fact phrase coverage:** 0.73.
+- **Correct refusals for unsupported cases:** 2/2.
+- **Web citation domain match:** 1.000 (5 evaluated web responses).
 
-Set `WEB_SEARCH_ENABLED=true`, `GEMINI_API_KEY`, and `TAVILY_API_KEY`, then run `.venv/bin/python eval/run_agentic_evaluation.py`. The structured not-run record is saved to `eval/results/agentic_latest.json`.
+| Routing confusion | Count |
+|---|---:|
+| Expected search; model searched | 5 |
+| Expected no search; model did not search | 5 |
+| False web search | 0 |
+| Missed web search | 2 |
+
+Routing accuracy excludes cases where no model routing decision was observed (for example, provider errors before the decision). Those cases remain listed in the failure table.
+
+- **Measured Tavily request latency:** mean 2018.69 ms, median 1603.04 ms, p95 None ms (6 observations; p95 is only reported with at least 20 observations).
+- **Measured post-search model continuation:** mean 3597.8 ms across 11 spans.
+- **Observed end-to-end mean:** documents 10573.77 ms; web-assisted 11894.04 ms; observed difference 1320.27 ms. This comparison is observational and is not evidence of a causal latency effect.
+
+### Failure cases
+
+| Case | Failure | Evidence-based routing note |
+|---|---|---|
+| `agentic-neither-unpublished-note` | Model tool-call decision disagreed with the expected routing label. | No web_search function call was observed from the model. |
+| `agentic-neither-unpublished-prototype` | Model tool-call decision disagreed with the expected routing label. | No web_search function call was observed from the model. |
 
 ### Reproduction and limitations
 
-Validate the case schema without making provider calls with `.venv/bin/python eval/run_agentic_evaluation.py --validate-only`. Run the existing local retrieval benchmark with `.venv/bin/python eval/run_evaluation.py`. Run the live agentic suite with `.venv/bin/python eval/run_agentic_evaluation.py` after configuring the environment variables above. Search queries are sent to Tavily; returned search snippets and the NIST corpus context are sent to Gemini for synthesis. This 12-case set is small, and phrase-coverage/citation checks do not prove semantic correctness or faithfulness.
+Validate the case schema without making provider calls with `.venv/bin/python eval/run_agentic_evaluation.py --validate-only`. Run the existing local retrieval benchmark with `.venv/bin/python eval/run_evaluation.py`. Run the live agentic suite with `.venv/bin/python eval/run_agentic_evaluation.py` after configuring the environment variables above. Search queries are sent to Tavily; returned search snippets and the NIST corpus context are sent to Gemini; if Gemini is rate-limited and `GROQ_API_KEY` is configured, the same request is sent to Groq for synthesis. This 12-case set is small, and phrase-coverage/citation checks do not prove semantic correctness or faithfulness.
 
 The evaluation artifacts are generated from live case responses and traces; mocked test decisions are excluded from the reported metrics.

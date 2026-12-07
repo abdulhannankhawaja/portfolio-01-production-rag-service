@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
+    groq_api_key: str | None = None
+    groq_model: str = "openai/gpt-oss-20b"
     web_search_enabled: bool = False
     web_search_provider: str = "tavily"
     tavily_api_key: str | None = None
