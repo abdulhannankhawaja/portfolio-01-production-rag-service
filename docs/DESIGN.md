@@ -99,6 +99,21 @@ boundary for considering external evidence; similarity alone does not trigger
 web search. Both providers use automatic function selection.
 `gemini-2.5-flash` is the Gemini project default.
 
+#### Search provider and routing rationale
+
+Tavily is used because its search API supplies bounded results, source URLs,
+snippets, and domain filters without requiring this service to fetch arbitrary
+web pages. That fits the service's limited-search design and lets it return
+separately validated web citations.
+
+The service tries document-grounded generation first. If it refuses, the LLM
+decides whether a public search can fill the evidence gap: similarity scores
+measure retrieval relevance, not whether the retrieved text answers the whole
+question. Fixed keyword or score rules are brittle for compound and changing
+questions. The model's choice is still constrained by a registered tool,
+validated question-derived terms and domains, bounded calls, and server-side
+source validation.
+
 ```mermaid
 sequenceDiagram
   participant U as User
